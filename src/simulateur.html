@@ -5,56 +5,259 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simulateur USSD et voix</title>
 <style>
-  :root { --fond: #e9ecf3; --coque: #1d2238; --ecran: #c9d8b6; --texte-ecran: #10140c;
-          --vert: #2f7a4b; --rouge: #8d3c3c; --info: #b9bed6; --blanc: #ffffff; }
-  body { font-family: system-ui, sans-serif; background: var(--fond); display: grid; place-items: center;
-         min-height: 100vh; margin: 0; padding: 16px; box-sizing: border-box; }
-  .tel { width: 100%; max-width: 320px; background: var(--coque); border-radius: 28px; padding: 22px 18px;
-         box-shadow: 0 10px 30px #0003; }
-  .ecran { background: var(--ecran); color: var(--texte-ecran); font: 15px/1.4 "Courier New", monospace;
-           min-height: 220px; padding: 12px; border-radius: 6px; white-space: pre-wrap; }
-  .saisie { display: flex; gap: 8px; margin-top: 12px; }
-  input[type=text] { flex: 1; min-width: 0; font-size: 18px; padding: 8px; border-radius: 6px; border: 0; }
-  button { font-size: 15px; padding: 8px 12px; border-radius: 6px; border: 0; cursor: pointer; }
-  button:focus-visible, input:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
-  .ok { background: var(--vert); color: var(--blanc); }
-  .raz { background: var(--rouge); color: var(--blanc); width: 100%; margin-top: 8px; }
-  .voix { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px;
-          color: var(--blanc); font-size: 14px; }
-  .voix label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  .reecouter { background: #3a4170; color: var(--blanc); }
-  .info { color: var(--info); font-size: 12px; margin-top: 10px; }
+  /* Page : fond neutre, téléphone au centre, panneau de démo à côté (dessous sur mobile). */
+  :root {
+    --page: #e8e6e1; --panneau: #ffffff; --texte: #1f2329; --discret: #5d6470; --trait: #d6d3cc;
+    --accent: #2f6f4e; --sur-accent: #ffffff;
+    /* Le téléphone est un objet physique : mêmes couleurs dans les deux thèmes. */
+    --coque-haut: #3a3f47; --coque-bas: #1e2126; --cadre: #0d0f12;
+    --lcd: #b9c7a3; --lcd-ombre: #9fae88; --lcd-texte: #1d2614; --lcd-pale: #4b5a3a;
+    --touche: #e9e9e6; --touche-bas: #c7c7c2; --touche-texte: #1b1d21; --lettres: #6a6f78;
+    --vert: #2f9e5a; --rouge: #c83d3d;
+    --lcd-police: "Lucida Console", "Consolas", "Courier New", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #15171b; --panneau: #1f2228; --texte: #e6e8ec; --discret: #a3a9b4; --trait: #343842;
+            --accent: #6fcf97; --sur-accent: #10261a; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--page); color: var(--texte);
+         font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
+         display: grid; place-items: center; padding: 24px 16px; }
+  .scene { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; justify-content: center;
+           max-width: 760px; width: 100%; }
+
+  /* ---------- Coque ---------- */
+  .tel { width: 280px; max-width: 100%; padding: 18px 16px 26px; border-radius: 44px 44px 52px 52px;
+         background: linear-gradient(160deg, var(--coque-haut), var(--coque-bas) 70%);
+         box-shadow: 0 18px 40px #0005, inset 0 2px 0 #ffffff22, inset 0 -3px 0 #00000055;
+         user-select: none; -webkit-user-select: none; }
+  .haut { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 12px; }
+  .ecouteur { width: 56px; height: 6px; border-radius: 3px; background: #0b0c0e; box-shadow: inset 0 1px 2px #000; }
+  .marque { font: 600 10px/1 system-ui, sans-serif; letter-spacing: .28em; color: #aeb4bf; }
+
+  /* ---------- Écran LCD ---------- */
+  .cadre-ecran { background: var(--cadre); border-radius: 14px 14px 22px 22px; padding: 12px 12px 14px;
+                 box-shadow: inset 0 0 0 1px #ffffff14; }
+  .ecran { background: var(--lcd); color: var(--lcd-texte); border-radius: 4px; height: 236px;
+           display: grid; grid-template-rows: auto 1fr auto auto; font: 13px/1.35 var(--lcd-police);
+           box-shadow: inset 0 3px 8px var(--lcd-ombre), inset 0 0 0 1px #00000022; overflow: hidden; }
+  .etat { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px;
+          font-size: 11px; border-bottom: 1px solid #1d261433; }
+  .reseau { display: inline-flex; align-items: flex-end; gap: 1px; height: 10px; }
+  .reseau i { width: 3px; background: var(--lcd-texte); }
+  .batterie { display: inline-block; width: 18px; height: 9px; border: 1px solid var(--lcd-texte);
+              border-radius: 1px; position: relative; padding: 1px; }
+  .batterie::after { content: ""; position: absolute; right: -3px; top: 2px; width: 2px; height: 3px; background: var(--lcd-texte); }
+  .batterie i { display: block; height: 100%; width: 70%; background: var(--lcd-texte); }
+  .contenu { padding: 6px 7px; white-space: pre-wrap; overflow-y: auto; scrollbar-width: thin;
+             scrollbar-color: var(--lcd-pale) transparent; overflow-wrap: anywhere; }
+  .contenu.repos { display: grid; align-content: center; justify-items: center; text-align: center; gap: 4px; }
+  .grande-heure { font-size: 30px; letter-spacing: .04em; }
+  .petit { font-size: 11px; color: var(--lcd-pale); }
+  .saisie { padding: 2px 7px 3px; min-height: 22px; font-size: 15px; border-top: 1px dashed #1d261440; }
+  .saisie.numerotation { font-size: 20px; text-align: right; letter-spacing: .06em; }
+  .saisie[hidden] { display: none; }
+  .curseur { display: inline-block; width: 7px; height: 1em; vertical-align: -2px; background: var(--lcd-texte);
+             animation: clignote 1s steps(1) infinite; }
+  @keyframes clignote { 50% { opacity: 0; } }
+  .touches-ecran { display: grid; grid-template-columns: 1fr auto 1fr; padding: 3px 6px; font-size: 12px;
+                   font-weight: 700; background: #1d261414; }
+  .touches-ecran span:last-child { text-align: right; }
+
+  /* ---------- Touches de fonction, navigation, appel ---------- */
+  .commandes { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: auto auto;
+               align-items: center; gap: 8px 10px; margin: 16px 2px 14px; }
+  button { font: inherit; cursor: pointer; border: 0; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
+  .fonction { height: 22px; border-radius: 12px 12px 6px 6px; background: linear-gradient(#5a606b, #3b4048);
+              box-shadow: 0 2px 0 #00000088; }
+  .fonction.droite { border-radius: 12px 12px 6px 6px; }
+  .nav { grid-row: span 2; width: 78px; height: 78px; border-radius: 50%; position: relative;
+         background: radial-gradient(circle at 50% 40%, #6a707b, #3a3f47 70%); box-shadow: 0 3px 0 #000a, inset 0 1px 0 #ffffff30; }
+  .nav button { position: absolute; background: transparent; color: #d7dbe2; font-size: 10px; }
+  .nav .h { top: 3px; left: 24px; width: 30px; height: 22px; }
+  .nav .b { bottom: 3px; left: 24px; width: 30px; height: 22px; }
+  .nav .ok { top: 23px; left: 23px; width: 32px; height: 32px; border-radius: 50%;
+             background: linear-gradient(#8a909a, #5b616b); box-shadow: 0 2px 0 #000a; color: #fff; font-weight: 700; font-size: 11px; }
+  .appel, .raccrocher { height: 30px; border-radius: 16px; box-shadow: 0 3px 0 #000a; display: grid; place-items: center; }
+  .appel { background: linear-gradient(#4cc27b, var(--vert)); }
+  .raccrocher { background: linear-gradient(#e46262, var(--rouge)); }
+  .appel svg, .raccrocher svg { width: 20px; height: 20px; fill: #fff; }
+
+  /* ---------- Clavier ---------- */
+  .clavier { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px 10px; padding: 0 4px; }
+  .touche { height: 42px; border-radius: 18px 18px 22px 22px; background: linear-gradient(var(--touche), var(--touche-bas));
+            color: var(--touche-texte); box-shadow: 0 3px 0 #00000099, inset 0 1px 0 #fff;
+            display: flex; align-items: center; justify-content: center; gap: 5px; }
+  .touche b { font-size: 20px; font-weight: 600; }
+  .touche small { font-size: 9px; letter-spacing: .06em; color: var(--lettres); min-width: 22px; text-align: left; }
+  .appui, button:active { transform: translateY(2px); box-shadow: 0 1px 0 #000a !important; filter: brightness(.94); }
+
+  /* ---------- Panneau de démonstration ---------- */
+  .panneau { flex: 1 1 280px; max-width: 380px; min-width: 0; background: var(--panneau); border: 1px solid var(--trait);
+             border-radius: 14px; padding: 18px; display: grid; gap: 14px; }
+  .panneau h1 { margin: 0; font-size: 18px; }
+  .panneau p { margin: 0; color: var(--discret); font-size: 14px; }
+  .options { display: grid; gap: 8px; }
+  .options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .options input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .reecouter { justify-self: start; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: var(--sur-accent); font-weight: 600; }
+  .info { font: 12.5px/1.45 ui-monospace, Consolas, monospace; color: var(--discret); overflow-wrap: anywhere; }
+  .aide { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .aide td { padding: 4px 0; border-top: 1px solid var(--trait); vertical-align: top; }
+  .aide td:first-child { white-space: nowrap; padding-right: 12px; }
+  kbd { font: 12px ui-monospace, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--trait); border-bottom-width: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { .curseur { animation: none; } }
 </style>
 </head>
 <body>
-<div class="tel">
-  <div class="ecran" id="ecran" aria-live="polite">Appuyez sur « Composer » pour lancer *384*3328#</div>
-  <div class="saisie">
-    <input id="saisie" type="text" inputmode="numeric" autocomplete="off" aria-label="Saisie">
-    <button class="ok" id="envoyer" type="button">Envoyer</button>
+<main class="scene">
+  <div class="tel" role="application" aria-label="Téléphone à touches simulé">
+    <div class="haut"><span class="ecouteur"></span><span class="marque">ASSISTANT PRIX</span></div>
+
+    <div class="cadre-ecran">
+      <div class="ecran">
+        <div class="etat" aria-hidden="true">
+          <span class="reseau"><i style="height:3px"></i><i style="height:5px"></i><i style="height:7px"></i><i style="height:10px"></i></span>
+          <span id="heure">--:--</span>
+          <span class="batterie"><i></i></span>
+        </div>
+        <div class="contenu" id="ecran" aria-live="polite"></div>
+        <div class="saisie" id="saisie"><span id="tampon"></span><span class="curseur"></span></div>
+        <div class="touches-ecran" aria-hidden="true"><span id="sk-gauche"></span><span id="sk-centre"></span><span id="sk-droite"></span></div>
+      </div>
+    </div>
+
+    <div class="commandes">
+      <button class="fonction" id="fn-gauche" type="button" aria-label="Touche de fonction gauche"></button>
+      <div class="nav">
+        <button class="h" id="nav-haut" type="button" aria-label="Faire défiler vers le haut">▲</button>
+        <button class="ok" id="nav-ok" type="button" aria-label="OK">OK</button>
+        <button class="b" id="nav-bas" type="button" aria-label="Faire défiler vers le bas">▼</button>
+      </div>
+      <button class="fonction droite" id="fn-droite" type="button" aria-label="Touche de fonction droite"></button>
+      <button class="appel" id="appel" type="button" aria-label="Appeler / envoyer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z"/></svg>
+      </button>
+      <button class="raccrocher" id="raccrocher" type="button" aria-label="Raccrocher">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1a1 1 0 0 1-.56.9 11.5 11.5 0 0 0-2.66 1.85 1 1 0 0 1-1.4 0L.29 13.08a1 1 0 0 1 0-1.41A16.9 16.9 0 0 1 12 7c4.5 0 8.6 1.75 11.7 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4 0 11.3 11.3 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15 15 0 0 0 12 9z"/></svg>
+      </button>
+    </div>
+
+    <div class="clavier" id="clavier"></div>
   </div>
-  <button class="raz" id="composer" type="button">Composer *384*3328#</button>
-  <div class="voix">
-    <label><input type="checkbox" id="lecture" checked> Lecture vocale</label>
+
+  <section class="panneau" aria-label="Réglages de la démonstration">
+    <h1>Simulateur USSD</h1>
+    <p>Composez <strong>*384*3328#</strong> sur le clavier puis appuyez sur la touche verte, ou appuyez directement sur la touche verte.</p>
+    <div class="options">
+      <label><input type="checkbox" id="lecture" checked> Lecture vocale</label>
+      <label><input type="checkbox" id="bips" checked> Son des touches</label>
+    </div>
     <button class="reecouter" id="reecouter" type="button">Réécouter</button>
-  </div>
-  <div class="info" id="info">Saisies envoyées : (aucune)</div>
-  <div class="info" id="info-voix"></div>
-</div>
+    <div class="info" id="info">Saisies envoyées : (aucune)</div>
+    <div class="info" id="info-voix"></div>
+    <table class="aide">
+      <tr><td><kbd>0</kbd>–<kbd>9</kbd> <kbd>*</kbd> <kbd>#</kbd></td><td>Touches du clavier</td></tr>
+      <tr><td><kbd>Entrée</kbd></td><td>Touche verte : appeler ou envoyer</td></tr>
+      <tr><td><kbd>Retour arrière</kbd></td><td>Effacer le dernier chiffre</td></tr>
+      <tr><td><kbd>Échap</kbd></td><td>Touche rouge : raccrocher</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Faire défiler l'écran</td></tr>
+    </table>
+  </section>
+</main>
 <script>
   // Reproduit Africa's Talking : chaque appel renvoie TOUTES les saisies
   // depuis le début, séparées par des étoiles.
+  const CODE_USSD = "*384*3328#";
   let saisies = [];
-  let enCours = false;
+  let mode = "repos";        // repos | attente | session | fin
+  let tampon = "";           // ce qui est tapé sur le clavier
   let dernierTexte = "";
   let langueChoisie = "fr";
+
+  const $ = id => document.getElementById(id);
+  const ecran = $("ecran");
+
+  // ---------- Clavier ----------
+  const TOUCHES = [["1", ""], ["2", "ABC"], ["3", "DEF"], ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+                   ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"], ["*", "+"], ["0", "␣"], ["#", "⇧"]];
+  for (const [chiffre, lettres] of TOUCHES) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "touche"; b.dataset.touche = chiffre;
+    b.setAttribute("aria-label", "Touche " + chiffre);
+    b.innerHTML = "<b>" + chiffre + "</b><small>" + lettres + "</small>";
+    b.addEventListener("click", () => touche(chiffre));
+    $("clavier").appendChild(b);
+  }
+
+  // ---------- Son des touches (fréquences DTMF d'un vrai téléphone) ----------
+  const DTMF = { "1": [697, 1209], "2": [697, 1336], "3": [697, 1477], "4": [770, 1209], "5": [770, 1336],
+                 "6": [770, 1477], "7": [852, 1209], "8": [852, 1336], "9": [852, 1477], "*": [941, 1209],
+                 "0": [941, 1336], "#": [941, 1477] };
+  let audio = null;
+  function bip(t) {
+    if (!$("bips").checked) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const gain = audio.createGain();
+      const debut = audio.currentTime;
+      gain.gain.setValueAtTime(0.06, debut);
+      gain.gain.exponentialRampToValueAtTime(0.0001, debut + 0.12);
+      gain.connect(audio.destination);
+      for (const f of DTMF[t] || [1000]) {
+        const osc = audio.createOscillator();
+        osc.frequency.value = f; osc.connect(gain); osc.start(debut); osc.stop(debut + 0.12);
+      }
+    } catch (e) { /* son indisponible : on continue sans */ }
+  }
+
+  // ---------- Affichage ----------
+  const deux = n => String(n).padStart(2, "0");
+  function heure() { const d = new Date(); return deux(d.getHours()) + ":" + deux(d.getMinutes()); }
+  function dateCourte() {
+    return new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  function afficher() {
+    $("heure").textContent = heure();
+    $("tampon").textContent = tampon;
+    const saisie = $("saisie");
+    saisie.hidden = !(mode === "session" || (mode === "repos" && tampon));
+    saisie.classList.toggle("numerotation", mode === "repos");
+    let gauche = "", centre = "", droite = "";
+    if (mode === "repos") { gauche = tampon ? "Appeler" : "Composer"; droite = tampon ? "Effacer" : ""; }
+    if (mode === "attente") { centre = "…"; }
+    if (mode === "session") { gauche = "Envoyer"; droite = tampon ? "Effacer" : "Quitter"; }
+    if (mode === "fin") { gauche = "OK"; }
+    $("sk-gauche").textContent = gauche; $("sk-centre").textContent = centre; $("sk-droite").textContent = droite;
+  }
+
+  function ecranRepos(message) {
+    mode = "repos"; tampon = ""; saisies = [];
+    ecran.className = "contenu repos";
+    ecran.innerHTML = "";
+    const h = document.createElement("div"); h.className = "grande-heure"; h.textContent = heure();
+    const d = document.createElement("div"); d.textContent = dateCourte();
+    const m = document.createElement("div"); m.className = "petit";
+    m.textContent = message || "Composez " + CODE_USSD;
+    ecran.append(h, d, m);
+    afficher();
+  }
+
+  function ecranTexte(texte) {
+    ecran.className = "contenu";
+    ecran.textContent = texte;
+    ecran.scrollTop = 0;
+  }
 
   // ---------- Lecture vocale (synthèse vocale intégrée au navigateur) ----------
   const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
                 "août", "septembre", "octobre", "novembre", "décembre"];
 
-  function texteParlable(ecran) {
-    return ecran
+  function texteParlable(texte) {
+    return texte
       .replace(/^(CON|END) /, "")
       .replace(/\s*\((\d{2})\/(\d{2})\)/g, (m, j, mo) => ", relevé du " + parseInt(j, 10) + " " + MOIS[parseInt(mo, 10) - 1])
       .replace(/(\d[\d ]*)F\b/g, (m, n) => n.replace(/ /g, "") + " francs CFA")
@@ -71,7 +274,7 @@
   }
 
   function lire(texte) {
-    const infoVoix = document.getElementById("info-voix");
+    const infoVoix = $("info-voix");
     if (langueChoisie === "fon") {
       // Aucun navigateur n'a de voix fon : la lecture en fongbè viendra
       // d'enregistrements faits par un locuteur (voir docs/GUIDE.md).
@@ -93,38 +296,107 @@
     speechSynthesis.speak(phrase);
   }
   if ("speechSynthesis" in window) { speechSynthesis.onvoiceschanged = voixFrancaise; }
+  function taire() { if (window.speechSynthesis) speechSynthesis.cancel(); }
 
   // ---------- Dialogue USSD ----------
   async function appeler() {
+    mode = "attente";
+    ecranTexte("Code USSD en cours…");
+    afficher();
     const corps = new URLSearchParams({ text: saisies.join("*") });
     let donnees;
     try {
       const r = await fetch("/simulateur/ussd", { method: "POST", body: corps });
       donnees = await r.json();
     } catch (e) {
-      document.getElementById("ecran").textContent = "Serveur injoignable. Vérifiez qu'il tourne.";
+      mode = "fin";
+      ecranTexte("Erreur de connexion.\nServeur injoignable : vérifiez qu'il tourne.");
+      afficher();
       return;
     }
-    document.getElementById("ecran").textContent = donnees.ecran.slice(4);
+    if (mode !== "attente") return; // raccroché entre-temps
     const fini = donnees.ecran.startsWith("END");
-    document.getElementById("info").textContent =
-      "text envoyé = \"" + saisies.join("*") + "\" · " + (fini ? "session terminée" : "session en cours");
+    ecranTexte(donnees.ecran.slice(4));
+    $("info").textContent = "text envoyé = \"" + saisies.join("*") + "\" · " + (fini ? "session terminée" : "session en cours");
     dernierTexte = donnees.a_lire;
     langueChoisie = donnees.langue;
-    if (document.getElementById("lecture").checked) { lire(dernierTexte); }
-    if (fini) { saisies = []; enCours = false; }
+    if ($("lecture").checked) lire(dernierTexte);
+    mode = fini ? "fin" : "session";
+    tampon = "";
+    if (fini) saisies = [];
+    afficher();
   }
 
-  document.getElementById("composer").onclick = () => { saisies = []; enCours = true; langueChoisie = "fr"; appeler(); };
-  function envoyer() {
-    if (!enCours) return;
-    const champ = document.getElementById("saisie");
-    saisies.push(champ.value.trim()); champ.value = ""; appeler();
+  function composer() {
+    saisies = []; tampon = ""; langueChoisie = "fr";
+    appeler();
   }
-  document.getElementById("envoyer").onclick = envoyer;
-  document.getElementById("saisie").addEventListener("keydown", e => { if (e.key === "Enter") envoyer(); });
-  document.getElementById("reecouter").onclick = () => { if (dernierTexte) lire(dernierTexte); };
-  document.getElementById("lecture").onchange = e => { if (!e.target.checked && window.speechSynthesis) speechSynthesis.cancel(); };
+
+  // ---------- Actions des touches ----------
+  function touche(t) {
+    bip(t);
+    if (mode === "repos" && tampon.length < 20) tampon += t;
+    else if (mode === "session" && /\d/.test(t) && tampon.length < 10) tampon += t; // l'USSD n'attend que des chiffres
+    else if (mode === "fin") { ecranRepos(); tampon = t; }
+    afficher();
+  }
+
+  function vert() {
+    bip("vert");
+    if (mode === "repos") {
+      if (!tampon || tampon === CODE_USSD) composer();
+      else ecranRepos("Code inconnu. Composez " + CODE_USSD);
+    } else if (mode === "session") {
+      saisies.push(tampon); tampon = ""; appeler();
+    } else if (mode === "fin") {
+      ecranRepos();
+    }
+  }
+
+  function effacer() {
+    if (tampon) { tampon = tampon.slice(0, -1); bip("effacer"); afficher(); }
+    else if (mode === "session") rouge();
+  }
+
+  function rouge() {
+    bip("rouge");
+    taire();
+    if (mode === "session" || mode === "attente") {
+      $("info").textContent = "Session annulée par l'utilisateur.";
+      ecranRepos("Session USSD terminée");
+    } else {
+      ecranRepos();
+    }
+  }
+
+  function defiler(sens) { ecran.scrollBy({ top: sens * 40 }); }
+
+  $("fn-gauche").onclick = vert;
+  $("nav-ok").onclick = vert;
+  $("appel").onclick = vert;
+  $("fn-droite").onclick = effacer;
+  $("raccrocher").onclick = rouge;
+  $("nav-haut").onclick = () => defiler(-1);
+  $("nav-bas").onclick = () => defiler(1);
+  $("reecouter").onclick = () => { if (dernierTexte) lire(dernierTexte); };
+  $("lecture").onchange = e => { if (!e.target.checked) taire(); };
+
+  // Clavier de l'ordinateur : mêmes touches, avec l'effet d'appui sur le téléphone.
+  function enfoncer(el) { if (!el) return; el.classList.add("appui"); setTimeout(() => el.classList.remove("appui"), 120); }
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^[0-9*#]$/.test(e.key)) { enfoncer(document.querySelector('[data-touche="' + e.key + '"]')); touche(e.key); }
+    else if (e.key === "Enter") { enfoncer($("appel")); vert(); }
+    else if (e.key === "Backspace") { enfoncer($("fn-droite")); effacer(); }
+    else if (e.key === "Escape") { enfoncer($("raccrocher")); rouge(); }
+    else if (e.key === "ArrowUp") { defiler(-1); }
+    else if (e.key === "ArrowDown") { defiler(1); }
+    else return;
+    e.preventDefault();
+  });
+
+  setInterval(() => { $("heure").textContent = heure(); if (mode === "repos" && !tampon) ecranRepos(ecran.querySelector(".petit")?.textContent); }, 30000);
+  ecranRepos();
 </script>
 </body>
 </html>

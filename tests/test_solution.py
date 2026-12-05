@@ -10,7 +10,7 @@ from src import prix, ussd, verifier
 from src.channels import handle_voice_call, handle_whatsapp_message
 from src.fon_assistant import parse_farmer_request
 
-JOUR = date(2026, 11, 24)  # date fixe : les tests ne dépendent pas du jour réel
+JOUR = date(2026, 12, 5)  # date fixe : les tests ne dépendent pas du jour réel
 APRES = date(2027, 3, 1)  # date où tous les relevés de démo sont trop vieux
 
 
@@ -38,7 +38,7 @@ def test_conversion_sac_vers_bassine() -> None:
 
 
 def test_prix_trop_vieux_jamais_annonce() -> None:
-    """Le piment à Bantè date du 05/11 : plus de 7 jours, il ne sort pas."""
+    """Le piment à Bantè date du 14/11 : plus de 7 jours, il ne sort pas."""
     res = prix.chercher_prix("piment", "kg", "Savalou", JOUR)
     assert "Bantè" not in [p.marche for p in res["resultats"]]
     assert "Bantè" in res["sans_prix_recent"]
@@ -190,7 +190,7 @@ def test_canal_appel() -> None:
     assert r["mode"] == "reponse"
     assert "Piment, au kg" in r["confirmation"]
     assert "Attention" in r["texte_a_lire"]
-    assert "relevé du 21 novembre" in r["texte_a_lire"]
+    assert "relevé du 30 novembre" in r["texte_a_lire"]
 
 
 def test_canal_appel_cas_limites() -> None:
@@ -481,7 +481,7 @@ def test_telegram_parcours_complet_avec_offre() -> None:
     assert question["text"].endswith("(réf. 1*1*1*1)")
 
     _, resultat = reponse_telegram(_maj_telegram("15 000", question["text"]), JOUR)
-    assert "Glazoué 23 700F (21/11)" in resultat["text"]
+    assert "Glazoué 23 700F (30/11)" in resultat["text"]
     assert "8 700F sous Glazoué" in resultat["text"]
     assert _libelles(resultat) == ["🔁 Nouvelle recherche"]
 
