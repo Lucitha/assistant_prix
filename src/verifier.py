@@ -98,16 +98,18 @@ def colonnes_en_trop(nom_fichier: str) -> list[str]:
 
 
 def verifier_textes() -> list[str]:
-    """Textes USSD : une traduction fon doit garder les mêmes {variables} que le français."""
+    """Textes USSD : une traduction (fon, yo) doit garder les mêmes {variables} que le français."""
     erreurs = colonnes_en_trop("textes_ussd.csv")
     variables = re.compile(r"\{(\w+)\}")
     for n, ligne in enumerate(prix.lire_csv("textes_ussd.csv"), start=2):
-        fon = ligne.get("fon", "")
-        if fon and set(variables.findall(fon)) != set(variables.findall(ligne["fr"])):
-            erreurs.append(
-                f"textes_ussd.csv ligne {n} ({ligne['cle']}) : le texte fon doit "
-                f"contenir exactement {sorted(set(variables.findall(ligne['fr'])))}"
-            )
+        attendues = set(variables.findall(ligne["fr"]))
+        for langue in ("fon", "yo"):
+            traduction = ligne.get(langue, "")
+            if traduction and set(variables.findall(traduction)) != attendues:
+                erreurs.append(
+                    f"textes_ussd.csv ligne {n} ({ligne['cle']}) : le texte {langue} "
+                    f"doit contenir exactement {sorted(attendues)}"
+                )
     return erreurs
 
 

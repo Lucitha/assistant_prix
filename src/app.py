@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
-from src import prix, telegram_bot, ussd, whatsapp
+from src import appel, prix, telegram_bot, ussd, whatsapp
 from src.channels import handle_voice_call, handle_whatsapp_message
 
 app = FastAPI(title="Assistant Prix - Session 01 Agriculture", version="0.2.0")
@@ -64,7 +64,9 @@ def journaliser(session_id: str, numero: str, text: str, reponse: str) -> None:
 class DemandeLibre(BaseModel):
     """Demande reçue par WhatsApp ou par appel (texte transcrit ou touche)."""
 
-    query_text: str = Field("", description="Demande en français ou en fongbé")
+    query_text: str = Field(
+        "", description="Demande en français, en fongbé ou en yoruba"
+    )
     quantite: float = Field(1.0, gt=0)
     offre_unitaire_fcfa: int | None = Field(None, gt=0)
     dtmf_digit: str | None = None
@@ -212,9 +214,30 @@ def simulateur_ussd(text: str = Form("")) -> dict[str, str]:
     }
 
 
+@app.post("/appel/etape")
+def appel_etape(text: str = Form("")) -> dict[str, Any]:
+    """Numéro vert simulé : ce que le serveur vocal dit après les touches tapées."""
+    return appel.etape(text)
+
+
+@app.get("/appel", response_class=HTMLResponse)
+def page_appel() -> str:
+    """Numéro vert simulé : le même téléphone que le simulateur, numéro vert par défaut."""
+    return (Path(__file__).parent / "simulateur.html").read_text(encoding="utf-8")
+
+
+@app.get("/audio/{langue}/{nom}", response_model=None)
+def audio_enregistre(langue: str, nom: str) -> FileResponse | Response:
+    """Fichiers audio préparés à l'avance (dossiers audio/fon/ et audio/yo/)."""
+    chemin = appel.chemin_audio(langue, nom)
+    if chemin is None:
+        return Response("Fichier audio absent", status_code=404)
+    return FileResponse(chemin, media_type="audio/mpeg")
+
+
 @app.get("/simulateur", response_class=HTMLResponse)
 def simulateur() -> str:
-    """Téléphone USSD dans le navigateur, avec lecture vocale des écrans."""
+    """Téléphone à touches : USSD (*384*3328#) et numéro vert simulé (3328)."""
     return (Path(__file__).parent / "simulateur.html").read_text(encoding="utf-8")
 
 
@@ -225,6 +248,7 @@ def accueil() -> dict[str, Any]:
         "service": "Assistant Prix - Session 01 Agriculture",
         "tester": [
             "/simulateur",
+            "/appel",
             "/docs",
             "/prix?produit=mais&unite=sac&localite=Savalou&offre=15000",
         ],

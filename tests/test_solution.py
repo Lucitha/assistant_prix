@@ -1,6 +1,7 @@
 """Tests automatiques de la session 01-agriculture. Lancer : pytest -x"""
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +11,19 @@ from src import prix, ussd, verifier
 from src.channels import handle_voice_call, handle_whatsapp_message
 from src.fon_assistant import parse_farmer_request
 
-JOUR = date(2026, 12, 5)  # date fixe : les tests ne dépendent pas du jour réel
+JOUR = date(2026, 11, 24)  # date fixe : les tests ne dépendent pas du jour réel
 APRES = date(2027, 3, 1)  # date où tous les relevés de démo sont trop vieux
+
+# Les tests utilisent leurs propres données figées (tests/donnees/) : on peut
+# modifier les vrais prix de data/ (nouvelles dates, AgroFlux…) sans casser les tests.
+DONNEES_REELLES = prix.DATA_DIR
+DONNEES_TEST = Path(__file__).parent / "donnees"
+
+
+@pytest.fixture(autouse=True)
+def donnees_et_date_figees(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(prix, "DATA_DIR", DONNEES_TEST)
+    monkeypatch.setattr(prix, "date_du_jour", lambda: JOUR)
 
 
 # ---------- Moteur de calcul ----------
@@ -38,7 +50,7 @@ def test_conversion_sac_vers_bassine() -> None:
 
 
 def test_prix_trop_vieux_jamais_annonce() -> None:
-    """Le piment à Bantè date du 14/11 : plus de 7 jours, il ne sort pas."""
+    """Le piment à Bantè date du 05/11 : plus de 7 jours, il ne sort pas."""
     res = prix.chercher_prix("piment", "kg", "Savalou", JOUR)
     assert "Bantè" not in [p.marche for p in res["resultats"]]
     assert "Bantè" in res["sans_prix_recent"]
@@ -190,7 +202,7 @@ def test_canal_appel() -> None:
     assert r["mode"] == "reponse"
     assert "Piment, au kg" in r["confirmation"]
     assert "Attention" in r["texte_a_lire"]
-    assert "relevé du 30 novembre" in r["texte_a_lire"]
+    assert "relevé du 21 novembre" in r["texte_a_lire"]
 
 
 def test_canal_appel_cas_limites() -> None:
@@ -206,7 +218,13 @@ def test_canal_appel_cas_limites() -> None:
 # ---------- Données ----------
 
 
-def test_donnees_de_demo_valides() -> None:
+def test_donnees_de_test_valides() -> None:
+    assert verifier.verifier() == []
+
+
+def test_vraies_donnees_valides(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Les fichiers de data/ (ceux qui partent en ligne) restent valides."""
+    monkeypatch.setattr(prix, "DATA_DIR", DONNEES_REELLES)
     assert verifier.verifier() == []
     assert verifier.resume_fraicheur()
 
@@ -460,7 +478,7 @@ def test_telegram_menu_langue_puis_produit() -> None:
 
     _, accueil = reponse_telegram(_maj_telegram("/start"), JOUR)
     assert accueil["method"] == "sendMessage"
-    assert _libelles(accueil) == ["Français", "Fongbè"]
+    assert _libelles(accueil) == ["Français", "Fongbè", "Yorùbá"]
     assert accueil["reply_markup"]["inline_keyboard"][1][0]["callback_data"] == "2"
 
     _, fon = reponse_telegram(_bouton("2"), JOUR)
@@ -481,12 +499,12 @@ def test_telegram_parcours_complet_avec_offre() -> None:
     assert question["text"].endswith("(réf. 1*1*1*1)")
 
     _, resultat = reponse_telegram(_maj_telegram("15 000", question["text"]), JOUR)
-    assert "Glazoué 23 700F (30/11)" in resultat["text"]
+    assert "Glazoué 23 700F (21/11)" in resultat["text"]
     assert "8 700F sous Glazoué" in resultat["text"]
     assert _libelles(resultat) == ["🔁 Nouvelle recherche"]
 
     _, nouveau = reponse_telegram(_bouton("menu"), JOUR)
-    assert _libelles(nouveau) == ["Français", "Fongbè"]
+    assert _libelles(nouveau) == ["Français", "Fongbè", "Yorùbá"]
 
 
 def test_telegram_boutons_invalides() -> None:
@@ -538,3 +556,431 @@ def test_route_telegram(client: TestClient, monkeypatch) -> None:  # type: ignor
         headers={"X-Telegram-Bot-Api-Secret-Token": "motdepasse"},
     )
     assert ok.json()["method"] == "sendMessage"
+
+
+# ---------- Numéro vert simulé ----------
+
+
+def _textes(parties: list[dict]) -> str:  # type: ignore[type-arg]
+    return " | ".join(p.get("texte") or p.get("audio", "") for p in parties)
+
+
+def test_appel_parcours_francais() -> None:
+    from src import appel
+
+    accueil = appel.etape("", JOUR)
+    assert accueil["attente"] == "choix" and not accueil["fin"]
+    assert "numéro vert" in _textes(accueil["parties"])
+    assert "Pour Fongbè, tapez 2." in _textes(accueil["parties"])
+
+    offre = appel.etape("1*1*1*1", JOUR)
+    assert offre["attente"] == "montant"
+    assert "Tapez le montant, puis la touche dièse." in _textes(offre["parties"])
+
+    fin = appel.etape("1*1*1*1*15000", JOUR)
+    texte = _textes(fin["parties"])
+    assert fin["fin"] and fin["attente"] == "aucune"
+    assert "Glazoué | 23700 francs, relevé du 21 novembre." in texte
+    assert "8700 francs sous Glazoué" in texte and "Au revoir" in texte
+    assert "Glazoué 23 700F (21/11)" in fin["transcription"]
+
+
+def test_appel_mise_en_forme_orale() -> None:
+    from src.appel import francais_parlable, montant_parlable, nom_lieu
+
+    assert montant_parlable("23 700F") == "23700 francs"
+    assert (
+        francais_parlable("Maïs/sac (FCFA) ?\nTapez 0")
+        == "Maïs au sac en francs ? Tapez 0"
+    )
+    assert francais_parlable("Dassa 20 900F (04/12)") == (
+        "Dassa 20900 francs, relevé du 4 décembre"
+    )
+    assert nom_lieu("Bantè") == "lieu_bante"
+
+
+def _donnees_fon(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Copie des données de test avec deux phrases traduites en fon."""
+    for f in DONNEES_TEST.glob("*.csv"):
+        (tmp_path / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    t = (tmp_path / "textes_ussd.csv").read_text(encoding="utf-8")
+    t = t.replace(
+        "titre_produit,Choisissez le produit:,,",
+        "titre_produit,Choisissez le produit:,Sɔ́ nǔ:,",
+    )
+    t = t.replace(
+        "pied_sous,Offre {offre}: {ecart} sous {marche}.,,",
+        "pied_sous,Offre {offre}: {ecart} sous {marche}.,Nǔ {offre}: {ecart} ɖò {marche} glɔ́.,",
+    )
+    (tmp_path / "textes_ussd.csv").write_text(t, encoding="utf-8")
+
+
+def test_appel_fon_sans_audio_reste_en_francais(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import appel
+
+    _donnees_fon(tmp_path)
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", tmp_path / "audio_absent")
+    etape = appel.etape("2", JOUR)
+    assert etape["langue"] == "fon"
+    assert all("texte" in p for p in etape["parties"])  # jamais muet
+    assert "Choisissez le produit" in _textes(etape["parties"])
+
+
+def test_appel_fon_avec_audio(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import appel
+
+    _donnees_fon(tmp_path)
+    audio = tmp_path / "audio" / "fon"
+    audio.mkdir(parents=True)
+    for nom in ["titre_produit_0", "produit_mais_0", "pied_sous_0", "pied_sous_1",
+                "pied_sous_2", "lieu_glazoue"]:  # fmt: skip
+        (audio / f"{nom}.mp3").write_bytes(b"ID3")
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", audio.parent)
+
+    menu = _textes(appel.etape("2", JOUR)["parties"])
+    assert (
+        "/audio/fon/titre_produit_0.mp3 | /audio/fon/produit_mais_0.mp3 | tapez 1."
+        in menu
+    )
+    assert "Takin | tapez 2." in menu  # pas d'enregistrement : libellé en français
+
+    fin = _textes(appel.etape("2*1*1*1*15000", JOUR)["parties"])
+    # pied_sous : morceaux fon + montants en français + nom du marché en fon
+    assert (
+        "/audio/fon/pied_sous_0.mp3 | 15000 francs | 8700 francs | "
+        "/audio/fon/pied_sous_1.mp3 | /audio/fon/lieu_glazoue.mp3 | "
+        "/audio/fon/pied_sous_2.mp3" in fin
+    )
+
+    (
+        audio / "pied_sous_1.mp3"
+    ).unlink()  # un morceau manque : phrase entière en français
+    assert "8700 francs sous Glazoué" in _textes(
+        appel.etape("2*1*1*1*15000", JOUR)["parties"]
+    )
+
+
+def test_appel_noms_de_fichiers_controles() -> None:
+    from src.appel import chemin_audio
+
+    assert chemin_audio("fon", "../../src/app.py") is None
+    assert chemin_audio("fon", "../secret.mp3") is None
+    assert chemin_audio("fon", "absent_0.mp3") is None
+    assert chemin_audio("..", "app.py") is None  # seules fon et yo sont servies
+    assert chemin_audio("fr", "titre_produit_0.mp3") is None
+
+
+def test_routes_appel(client: TestClient, tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import appel
+
+    assert "Numéro vert" in client.get("/appel").text
+    r = client.post("/appel/etape", data={"text": ""}).json()
+    assert r["attente"] == "choix" and r["parties"]
+    assert client.get("/audio/fon/absent_0.mp3").status_code == 404
+    assert client.get("/audio/fon/..%2Fapp.py").status_code == 404
+    for langue in ("fon", "yo"):
+        (tmp_path / langue).mkdir()
+        (tmp_path / langue / "titre_produit_0.mp3").write_bytes(b"ID3")
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", tmp_path)
+    for langue in ("fon", "yo"):
+        ok = client.get(f"/audio/{langue}/titre_produit_0.mp3")
+        assert ok.status_code == 200 and ok.headers["content-type"] == "audio/mpeg"
+    assert client.get("/audio/src/app.py").status_code == 404
+    assert "/appel" in client.get("/").json()["tester"]
+
+
+# ---------- Ayoka (synthèse vocale fon et yoruba) ----------
+
+BASE = "https://api-ecole.exemple"
+
+
+def _faux_ayoka(etats: list[dict], synthese: dict | None = None, code: int = 202):  # type: ignore[no-untyped-def,type-arg]
+    """Faux serveur Ayoka : POST synthèse, GET suivi (états successifs), GET audio."""
+    import httpx
+
+    appels: list[httpx.Request] = []
+    suite = iter(etats)
+    reponse_synthese = synthese or {
+        "job_id": "j1",
+        "poll_url": "/v1/jobs/j1",
+        "status": "PENDING",
+    }
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        appels.append(requete)
+        if requete.url.path.endswith("/tts/synthesize"):
+            return httpx.Response(code, json=reponse_synthese)
+        if "/jobs/" in requete.url.path:
+            return httpx.Response(200, json=next(suite))
+        return httpx.Response(200, content=b"ID3-audio")
+
+    return httpx.Client(transport=httpx.MockTransport(repondre)), appels
+
+
+TERMINE = {"status": "COMPLETED", "download_url": "https://stockage.exemple/a.mp3"}
+
+
+@pytest.fixture
+def cle_ayoka(monkeypatch):  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("AYOKA_API_KEY", "ayoka_sk_test_x")
+    monkeypatch.setenv("AYOKA_API_URL", BASE)
+    for variable in ("AYOKA_KEY_HEADER", "AYOKA_VOICE_FON", "AYOKA_VOICE_YO"):
+        monkeypatch.delenv(variable, raising=False)
+
+
+def test_ayoka_identifiants_et_adresse(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import ayoka
+
+    monkeypatch.delenv("AYOKA_API_KEY", raising=False)
+    monkeypatch.delenv("AYOKA_KEY_HEADER", raising=False)
+    with pytest.raises(ayoka.ErreurAyoka, match="AYOKA_API_KEY"):
+        ayoka.entetes()
+    monkeypatch.setenv("AYOKA_API_KEY", "ayoka_sk_test_x")
+    assert ayoka.entetes() == {"Authorization": "Bearer ayoka_sk_test_x"}
+    monkeypatch.setenv("AYOKA_KEY_HEADER", "X-API-KEY")
+    assert ayoka.entetes() == {"X-API-KEY": "ayoka_sk_test_x"}
+
+    monkeypatch.delenv("AYOKA_API_URL", raising=False)
+    assert ayoka.url_api() == "https://api.ayoka.ai/v1"
+    monkeypatch.setenv("AYOKA_API_URL", "https://api-ecole.exemple/v1/")
+    assert ayoka.url_api() == "https://api-ecole.exemple/v1"  # /v1 jamais doublé
+    for mauvaise in ("https://…", "api-ecole.exemple", "https://a b"):
+        monkeypatch.setenv("AYOKA_API_URL", mauvaise)
+        with pytest.raises(ayoka.ErreurAyoka, match="pas une adresse valide"):
+            ayoka.url_api()
+    assert ayoka.voix_par_defaut("fon") == "aida_fon"
+    assert ayoka.voix_par_defaut("yo") == "eniola_v1"
+
+
+def test_ayoka_synthese_complete(tmp_path, cle_ayoka) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from src import ayoka
+
+    client, appels = _faux_ayoka([{"status": "PENDING"}, {"status": "RETRY"}, TERMINE])
+    chemin = ayoka.synthetiser(
+        client, "Sɔ́ nǔ", "fon", tmp_path / "a.mp3", dormir=lambda s: None
+    )
+    assert chemin.read_bytes() == b"ID3-audio"
+    assert str(appels[0].url) == f"{BASE}/v1/tts/synthesize"
+    assert json.loads(appels[0].content) == {
+        "text": "Sɔ́ nǔ",
+        "language": "fon",
+        "voice_id": "aida_fon",
+    }
+    assert appels[0].headers["Authorization"] == "Bearer ayoka_sk_test_x"
+    assert [str(a.url) for a in appels[1:4]] == [f"{BASE}/v1/jobs/j1?wait=20"] * 3
+    assert str(appels[4].url) == "https://stockage.exemple/a.mp3"
+    assert "Authorization" not in appels[4].headers  # lien temporaire : pas de clé
+
+
+def test_ayoka_variantes_de_reponse(tmp_path, cle_ayoka, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import json
+
+    from src import ayoka
+
+    # Sans poll_url : suivi par job_id ; lien de téléchargement relatif ; autre voix
+    monkeypatch.setenv("AYOKA_VOICE_YO", "autre_voix")
+    client, appels = _faux_ayoka(
+        [{"data": {"status": "COMPLETED", "result": {"download_url": "/media/b.mp3"}}}],
+        synthese={"data": {"job_id": "j2"}},
+    )
+    ayoka.synthetiser(
+        client, "Ẹ káàbọ̀", "yo", tmp_path / "b.mp3", dormir=lambda s: None
+    )
+    assert json.loads(appels[0].content)["voice_id"] == "autre_voix"
+    assert str(appels[1].url) == f"{BASE}/v1/jobs/j2?wait=20"
+    assert str(appels[2].url) == f"{BASE}/media/b.mp3"
+
+    # Résultat déjà disponible dans la réponse de synthèse
+    client, appels = _faux_ayoka([], synthese=TERMINE)
+    ayoka.synthetiser(client, "Ata", "yo", tmp_path / "c.mp3")
+    assert len(appels) == 2
+
+
+def test_ayoka_erreurs(tmp_path, cle_ayoka) -> None:  # type: ignore[no-untyped-def]
+    from src import ayoka
+
+    rien = lambda s: None  # noqa: E731
+    echec = {
+        "status": "DEAD_LETTER",
+        "error_code": "voice_unavailable",
+        "last_error": "Voix indisponible",
+    }
+    client, _ = _faux_ayoka([echec])
+    with pytest.raises(ayoka.ErreurAyoka, match="voice_unavailable.*Voix indisponible"):
+        ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=rien)
+    client, _ = _faux_ayoka(
+        [], code=429, synthese={"detail": {"error": "quota_exceeded"}}
+    )
+    with pytest.raises(ayoka.ErreurAyoka, match="429 quota"):
+        ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=rien)
+    client, _ = _faux_ayoka([], synthese={"status": "PENDING"})
+    with pytest.raises(ayoka.ErreurAyoka, match="sans identifiant"):
+        ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=rien)
+    client, _ = _faux_ayoka([{"status": "COMPLETED"}])
+    with pytest.raises(ayoka.ErreurAyoka, match="sans lien audio"):
+        ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=rien)
+    temps = iter(range(0, 1000, 30))
+    client, _ = _faux_ayoka([{"status": "PROCESSING"}] * 20)
+    with pytest.raises(ayoka.ErreurAyoka, match="pas de résultat"):
+        ayoka.synthetiser(
+            client,
+            "x",
+            "fon",
+            tmp_path / "a.mp3",
+            dormir=rien,
+            horloge=lambda: next(temps),
+        )
+    # Le fon refuse les chiffres : signalé avant tout envoi
+    client, appels = _faux_ayoka([])
+    with pytest.raises(ayoka.ErreurAyoka, match="toutes lettres"):
+        ayoka.synthetiser(client, "nú 1 é", "fon", tmp_path / "a.mp3")
+    assert appels == []
+    ayoka.verifier_texte("Ẹ tẹ 0", "yo")  # le yoruba n'est pas concerné
+
+
+def test_ayoka_telechargement_refuse(tmp_path, cle_ayoka) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from src import ayoka
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path.endswith("/tts/synthesize"):
+            return httpx.Response(202, json={"job_id": "j1"})
+        if "/jobs/" in requete.url.path:
+            return httpx.Response(200, json=TERMINE)
+        return httpx.Response(403)
+
+    client = httpx.Client(transport=httpx.MockTransport(repondre))
+    with pytest.raises(ayoka.ErreurAyoka, match="téléchargement impossible"):
+        ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=lambda s: None)
+
+
+def test_ayoka_generer_fichiers(tmp_path, cle_ayoka) -> None:  # type: ignore[no-untyped-def]
+    import httpx
+
+    from src import ayoka
+
+    (tmp_path / "deja.mp3").write_bytes(b"ancien")
+    refus = {"mauvais": 422, "quota": 429}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        if requete.url.path.endswith("/tts/synthesize"):
+            texte = requete.read().decode()
+            for mot, code in refus.items():
+                if mot in texte:
+                    return httpx.Response(code, json={"detail": mot})
+            return httpx.Response(202, json={"job_id": "j1"})
+        if "/jobs/" in requete.url.path:
+            return httpx.Response(200, json=TERMINE)
+        return httpx.Response(200, content=b"ID3")
+
+    client = httpx.Client(transport=httpx.MockTransport(repondre))
+    messages: list[str] = []
+    bilan = ayoka.generer_fichiers(
+        [("deja", "a"), ("ok_1", "b"), ("chiffre", "nú 1"), ("ko", "mauvais"), ("stop", "quota"), ("jamais", "c")],
+        tmp_path, "fon", client, afficher=messages.append, dormir=lambda s: None,
+    )  # fmt: skip
+    assert bilan["gardes"] == ["deja"] and bilan["crees"] == ["ok_1"]
+    assert [e.split(" :")[0] for e in bilan["erreurs"]] == ["chiffre", "ko", "stop"]
+    assert not (tmp_path / "jamais.mp3").exists()  # arrêt après « quota atteint »
+    assert (tmp_path / "deja.mp3").read_bytes() == b"ancien"
+    assert any("Arrêt" in m for m in messages)
+
+
+def test_fragments_fon_memes_noms_que_le_numero_vert(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import appel
+
+    _donnees_fon(tmp_path)
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    fragments = dict(appel.fragments("fon"))
+    assert fragments["titre_produit_0"] == "Sɔ́ nǔ:"
+    assert fragments["produit_mais_0"] == "Gbàdé"
+    assert [fragments[f"pied_sous_{i}"] for i in range(3)] == ["Nǔ", "ɖò", "glɔ́."]
+    assert fragments["lieu_glazoue"] == "Glazoué" and "lieu_savalou" in fragments
+    assert appel.morceaux_fixes("{a}/{b}, akwɛ gudo:") == [", akwɛ gudo:"]
+
+    # Le numéro vert retrouve bien ces fichiers une fois générés
+    audio = tmp_path / "audio" / "fon"
+    audio.mkdir(parents=True)
+    for nom in fragments:
+        (audio / f"{nom}.mp3").write_bytes(b"ID3")
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", audio.parent)
+    parties = appel.etape("2*1*1*1*15000", JOUR)["parties"]
+    assert "/audio/fon/pied_sous_2.mp3" in _textes(parties)
+
+
+# ---------- Yoruba ----------
+
+
+def test_yoruba_menu_ussd_et_repli() -> None:
+    """3 = yoruba : noms traduits sans signes diacritiques, sinon repli en français."""
+    assert "3. Yoruba" in ussd.repondre("", JOUR)
+    assert "Yorùbá" in ussd.ecran_avec_accents("", JOUR)
+    r = ussd.repondre("3", JOUR)
+    assert r.startswith("CON E yan ire oko:")  # Ẹ yan irè oko
+    assert "1. Agbado" in r and "2. Ata" in r
+    assert ussd.langue_de("3*1") == "yo"
+    assert "Vous etes pres de" in ussd.repondre("3*1*1", JOUR)  # pas traduit
+    fin = ussd.repondre("3*1*1*1*15000", JOUR)
+    assert "Ifilo 15 000F: o din ni 8 700F si Glazoue." in fin
+    assert ussd.repondre("4", JOUR).startswith("END ")  # pas de 4e langue
+
+
+def test_yoruba_verifier_variables(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    for f in DONNEES_TEST.glob("*.csv"):
+        (tmp_path / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    fichier = tmp_path / "textes_ussd.csv"
+    fichier.write_text(
+        fichier.read_text(encoding="utf-8").replace("sí {marche}.", "sí ọjà."),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    erreurs = verifier.verifier_textes()
+    assert any("pied_sous" in e and "texte yo" in e for e in erreurs)
+    # Un nom de marché oublié ne fait pas planter l'écran : c'est le vérificateur
+    # (lancé par la GitHub Action) qui le signale avant la mise en ligne.
+
+
+def test_appel_yoruba_avec_audio(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import appel
+
+    audio = tmp_path / "yo"
+    audio.mkdir()
+    for nom, _ in appel.fragments("yo"):
+        (audio / f"{nom}.mp3").write_bytes(b"ID3")
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", tmp_path)
+
+    noms = dict(appel.fragments("yo"))
+    assert noms["produit_mais_0"] == "Àgbàdo" and noms["touche_0"] == "Fún"
+    assert [noms[f"pied_sous_{i}"] for i in range(3)] == ["Ìfilọ̀", ": ó dín ní", "sí"]
+
+    menu = _textes(appel.etape("3", JOUR)["parties"])
+    # « Fún Àgbàdo, ẹ tẹ 1 » : morceaux yo, libellé yo, touche en français
+    assert "/audio/yo/titre_produit_0.mp3" in menu
+    assert "/audio/yo/touche_0.mp3 | /audio/yo/produit_mais_0.mp3 | " in menu
+    assert "/audio/fon/" not in menu
+    fin = _textes(appel.etape("3*1*1*1*15000", JOUR)["parties"])
+    assert "/audio/yo/pied_sous_1.mp3 | 8700 francs | /audio/yo/pied_sous_2.mp3 | " \
+        "/audio/yo/lieu_glazoue.mp3" in fin  # fmt: skip
+    # Sans enregistrement yoruba : lu en français, jamais muet
+    monkeypatch.setattr(appel, "DOSSIER_AUDIO", tmp_path / "vide")
+    sans_audio = appel.etape("3", JOUR)["parties"]
+    assert all("texte" in p for p in sans_audio)
+    assert "Choisissez le produit" in _textes(sans_audio)
+
+
+def test_mots_yoruba_en_texte_libre() -> None:
+    from src.fon_assistant import normalize_text
+
+    assert normalize_text("Àgbàdo  ÀPÒ") == "agbado apo"
+    assert "Maïs" in client_texte("agbado 2 apo 15000")
+
+
+def client_texte(message: str) -> str:
+    from src.telegram_bot import texte_telegram
+
+    return texte_telegram(message, JOUR)
