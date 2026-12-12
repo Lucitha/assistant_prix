@@ -1,0 +1,16 @@
+produit,variete,mesure,kg_par_mesure,utiliser,valide
+mais,*,togolo,0.75,oui,a_valider
+mil,*,togolo,0.75,oui,a_valider
+soja,*,togolo,0.75,oui,a_valider
+niebe,*,togolo,0.8,oui,a_valider
+gari,*,togolo,0.6,oui,a_valider
+arachide,non decortiquee,togolo,0.35,oui,a_valider
+arachide,decortiquee,togolo,0.75,non,a_valider
+piment,oiseau sec,togolo,0.15,oui,a_valider
+piment,vert,togolo,0.3,oui,a_valider
+piment,rouge,togolo,0.3,oui,a_valider
+tomate,*,togolo,0.7,oui,a_valider
+ananas,pain de sucre moyen,unite,1.2,oui,a_valider
+ananas,cayenne moyen,unite,1.2,oui,a_valider
+ananas,pain de sucre grand,unite,1.8,oui,a_valider
+ananas,cayenne grand,unite,1.8,oui,a_valider

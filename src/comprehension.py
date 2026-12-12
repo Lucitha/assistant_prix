@@ -116,6 +116,10 @@ def lexique_localites() -> dict[str, str]:
     lexique: dict[str, str] = {}
     for localite in prix.localites():
         _ajouter(lexique, localite, localite)
+        # « Kpedekpo (Zagnanado) » : on reconnaît aussi « Kpédékpo » et « Zagnanado »
+        nom, _, commune = localite.partition("(")
+        _ajouter(lexique, nom, localite)
+        _ajouter(lexique, commune.rstrip(")"), localite)
     return lexique
 
 
