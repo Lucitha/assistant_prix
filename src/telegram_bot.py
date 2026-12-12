@@ -3,7 +3,7 @@
 Deux façons d'utiliser le bot :
 - /start : menu à boutons, langue -> produit -> unité -> zone -> offre -> résultat.
   Les écrans et les textes sont ceux de l'USSD (src/ussd.py, data/textes_ussd.csv) :
-  le fongbè s'affiche dès que la colonne fon est remplie.
+  le fongbè et le yoruba s'affichent dès que les colonnes fon et yo sont remplies.
 - texte libre : « maïs 2 sacs 15000 », réponse en français (même moteur que WhatsApp).
 
 Le serveur (Vercel) ne garde aucune mémoire entre deux messages. Le parcours est
@@ -40,7 +40,7 @@ NOUVELLE_RECHERCHE = "menu"
 
 AIDE_TELEGRAM = (
     AIDE.replace("*", "")
-    + "\n\nTapez /start pour le menu à boutons (français ou fongbè)."
+    + "\n\nTapez /start pour le menu à boutons (français, fongbè ou yoruba)."
 )
 
 _OPTION = re.compile(r"^(\d+)\. (.+)$")
@@ -60,7 +60,9 @@ def texte_telegram(message: str, aujourd_hui: date | None = None) -> str:
         return AIDE_TELEGRAM
     reponse = repondre_whatsapp(message, aujourd_hui)
     if reponse.startswith("Bonjour !") or reponse.startswith("Je n'ai pas reconnu"):
-        reponse += "\n\nTapez /start pour le menu à boutons (français ou fongbè)."
+        reponse += (
+            "\n\nTapez /start pour le menu à boutons (français, fongbè ou yoruba)."
+        )
     return reponse.replace("*", "").replace("_", "")
 
 

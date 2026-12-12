@@ -1,0 +1,33 @@
+cle,fr,fon,valide,yo,valide_yo
+titre_langue,Prix du marché (SLAC)\nLangue:,,,,
+titre_produit,Choisissez le produit:,,,Ẹ yan irè oko:,a_valider
+produit_mais,Maïs,Gbàdé,a_valider,Àgbàdo,a_valider
+produit_piment,Piment,Takin,a_valider,Ata,a_valider
+produit_ananas,Ananas,,,,
+produit_arachide,Arachide,,,,
+produit_gari,Gari,,,,
+produit_mil,Mil,,,,
+produit_niebe,Niébé,,,,
+produit_soja,Soja,,,,
+produit_tomate,Tomate,,,,
+titre_unite,{produit}: quelle unité ?,,,,
+unite_sac,Sac,,,Àpò,a_valider
+unite_bassine,Bassine,,,,
+unite_bol,Bol,,,,
+unite_kg,Kg,,,,
+titre_zone,Vous êtes près de :,,,,
+retour,Retour,,,,
+question_offre,Prix proposé par l'acheteur (FCFA) pour 1 {unite} ?\nTapez 0 si pas d'offre.,,,,
+choix_invalide,Choix invalide. Recomposez le code.,,,,
+montant_invalide,Montant invalide. Tapez seulement des chiffres.,,,,
+aucun_prix,Aucun prix récent (moins de {jours} jours) pour {produit}/{unite} près de {localite}. Rappelez plus tard.,,,,
+entete_resultat,"{produit}/{unite}, net après frais:",,,,
+pied_decider,À vous de décider.,,,,
+pied_sous,Offre {offre}: {ecart} sous {marche}.,,,Ìfilọ̀ {offre}: ó dín ní {ecart} sí {marche}.,a_valider
+pied_egale,Offre {offre}: égale ou au-dessus des marchés.,,,,
+alerte_cout,Attention: sous votre coût ({cout}).,,,,
+touche,"Pour {option}, tapez {numero}.",,,"Fún {option}, ẹ tẹ {numero}.",a_valider
+ivr_bienvenue,Bienvenue sur le numéro vert de SLAC. Cet appel est gratuit.,,,,
+ivr_montant,"Tapez le montant, puis la touche dièse.",,,,
+ivr_repeter,"Pour réécouter, tapez étoile.",,,,
+ivr_au_revoir,Merci d'avoir appelé. Au revoir.,,,,

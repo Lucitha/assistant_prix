@@ -1,4 +1,4 @@
-"""Logique du menu USSD, en français ou en fongbé.
+"""Logique du menu USSD, en français, en fongbé ou en yoruba.
 
 Comment marche l'USSD avec Africa's Talking :
 - À chaque fois que l'utilisateur tape quelque chose, Africa's Talking appelle
@@ -12,25 +12,46 @@ Comment marche l'USSD avec Africa's Talking :
 Écrans : langue -> produit -> unité -> zone -> offre -> résultat.
 Exemple complet : "1*1*1*1*15000" = français, maïs, sac, Savalou, offre 15 000 F.
 
-Les textes affichés sont dans data/textes_ussd.csv (colonnes fr et fon).
-Une case fon vide affiche le texte français : on remplit le fichier au fur et
-à mesure que le locuteur fon valide les phrases, sans toucher au code.
+Les textes affichés sont dans data/textes_ussd.csv (colonnes fr, fon et yo).
+Une case fon ou yo vide affiche le texte français : on remplit le fichier au fur
+et à mesure que les locuteurs valident les phrases, sans toucher au code.
 """
 
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 
 from src import prix
 
 LIMITE_CARACTERES = 182  # un écran USSD ne doit pas dépasser ~182 caractères
 RETOUR = "0"
-LANGUES = ["fr", "fon"]
-NOMS_LANGUES = ["Français", "Fongbè"]
+LANGUES = ["fr", "fon", "yo"]
+NOMS_LANGUES = ["Français", "Fongbè", "Yorùbá"]
 
 # Lettres du fon absentes des téléphones simples : remplacées pour l'USSD.
+# (Le yoruba n'a besoin de rien : ẹ, ọ, ṣ perdent leur point comme un accent.)
 LETTRES_FON = str.maketrans("ɔɛɖƆƐƉ", "oedOED")
+
+
+# Pour le numéro vert : liste des textes utilisés pendant la construction d'un écran
+_CAPTURE: ContextVar[list[tuple[str, str, dict[str, str]]] | None] = ContextVar(
+    "capture_textes", default=None
+)
+
+
+@contextmanager
+def capturer_textes() -> Iterator[list[tuple[str, str, dict[str, str]]]]:
+    """Note chaque (clé, langue, valeurs) passé à t() pendant le bloc `with`."""
+    liste: list[tuple[str, str, dict[str, str]]] = []
+    jeton = _CAPTURE.set(liste)
+    try:
+        yield liste
+    finally:
+        _CAPTURE.reset(jeton)
 
 
 def textes() -> dict[str, dict[str, str]]:
@@ -44,12 +65,15 @@ def textes() -> dict[str, dict[str, str]]:
 
 
 def t(cle: str, langue: str, **valeurs: str) -> str:
-    """Texte `cle` dans la langue demandée ; en français si la case fon est vide.
+    """Texte `cle` dans la langue demandée ; en français si sa case est vide.
 
-    Si le texte fon contient une erreur de {variable}, on revient au français
+    Si la traduction contient une erreur de {variable}, on revient au français
     plutôt que de planter devant le producteur.
     """
-    entree = textes().get(cle, {"fr": cle, "fon": ""})
+    capture = _CAPTURE.get()
+    if capture is not None:
+        capture.append((cle, langue, dict(valeurs)))
+    entree = textes().get(cle, {"fr": cle})
     texte = entree.get(langue) or entree["fr"]
     try:
         return texte.format(**valeurs)
@@ -84,7 +108,8 @@ def choix_valide(saisie: str, nb_options: int) -> int | None:
 
 def sans_accents(texte: str) -> str:
     """Les téléphones simples affichent mal les accents et les lettres du fon
-    en USSD : on les remplace. 'Maïs, Bantè, Fɔngbè' -> 'Mais, Bante, Fongbe'."""
+    en USSD : on les remplace. 'Maïs, Fɔngbè, Yorùbá, Ẹ̀pà' -> 'Mais, Fongbe, Yoruba, Epa'.
+    """
     decompose = unicodedata.normalize("NFKD", texte.translate(LETTRES_FON))
     return "".join(c for c in decompose if not unicodedata.combining(c))
 
@@ -115,6 +140,11 @@ def langue_de(text: str) -> str:
     choix = rejouer_saisies(text)
     i = choix_valide(choix[0], len(LANGUES)) if choix else None
     return LANGUES[i] if i is not None else "fr"
+
+
+def nom_unite(unite: str, langue: str) -> str:
+    """Unité dans la langue, en minuscules, pour l'insérer dans une phrase."""
+    return t(f"unite_{unite}", langue).lower()
 
 
 def nom_produit(produit: dict[str, str], langue: str) -> str:
@@ -170,7 +200,7 @@ def _ecran(text: str, aujourd_hui: date | None = None) -> str:
 
     # Écran 5 : offre de l'acheteur
     if etape == 4:
-        return "CON " + t("question_offre", langue, unite=unite)
+        return "CON " + t("question_offre", langue, unite=nom_unite(unite, langue))
     saisie_offre = choix[4].replace(" ", "")
     if not saisie_offre.isdigit():
         return "END " + t("montant_invalide", langue)
@@ -220,11 +250,16 @@ def resultat(
             langue,
             jours=str(prix.MAX_AGE_JOURS),
             produit=produit["nom"],
-            unite=unite,
+            unite=nom_unite(unite, langue),
             localite=localite,
         )
 
-    entete = t("entete_resultat", langue, produit=produit["nom"], unite=unite)
+    entete = t(
+        "entete_resultat",
+        langue,
+        produit=produit["nom"],
+        unite=nom_unite(unite, langue),
+    )
     pied = pied_de_resultat(
         marches[0], offre, prix.cout_revient(produit["code"], unite), langue
     )

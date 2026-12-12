@@ -19,6 +19,8 @@ PRODUCT_ALIASES: dict[str, str] = {
     "gbade": "mais",  # fongbé, à valider
     "piment": "piment",
     "takin": "piment",  # fongbé, à valider
+    "agbado": "mais",  # yoruba, à valider
+    "ata": "piment",  # yoruba, à valider
 }
 
 # mot repéré -> unité de prix.UNITES
@@ -32,6 +34,7 @@ UNIT_ALIASES: dict[str, str] = {
     "kilo": "kg",
     "kilos": "kg",
     "kg": "kg",
+    "apo": "sac",  # yoruba, à valider
 }
 
 # Menu à touches de repli (appel)
