@@ -1027,12 +1027,28 @@
             $("etat-micro").textContent = "Micro : en attente";
         }
 
+        // Erreurs du micro qui ne se règlent pas en relançant : on explique quoi faire.
+        const ERREURS_MICRO = {
+            "not-allowed": "accès refusé. Cliquez sur le cadenas à gauche de l'adresse, autorisez le micro, puis rechargez la page.",
+            "service-not-allowed": "reconnaissance vocale désactivée par le navigateur (Brave, Opera…). Utilisez Chrome ou Edge.",
+            "audio-capture": "aucun micro détecté. Branchez un micro ou vérifiez les réglages son de Windows.",
+            "network": "le service de reconnaissance de Chrome est injoignable (connexion internet nécessaire).",
+            "language-not-supported": "le français n'est pas disponible pour la reconnaissance dans ce navigateur."
+        };
+
+        function etatMicro(texte) {
+            $("etat-micro").textContent = "Micro : " + texte;
+        }
+
         function demarrerMicro() {
             ecoute = new Reconnaissance();
             // Le navigateur ne reconnaît ni le fon ni le yoruba : français pour la démo.
             ecoute.lang = "fr-FR";
             ecoute.continuous = true; // on n'arrête pas au premier silence : on attend #
             ecoute.interimResults = true;
+            let bloque = false;
+            ecoute.onstart = () => etatMicro("à l'écoute… parlez (en français), puis appuyez sur #.");
+            ecoute.onspeechstart = () => etatMicro("j'entends… appuyez sur # quand vous avez fini.");
             ecoute.onresult = ev => {
                 let provisoire = "";
                 for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1043,11 +1059,15 @@
                 $("phrase").value = (dicte + provisoire).trim();
             };
             ecoute.onerror = ev => {
-                if (ev.error !== "no-speech") $("etat-micro").textContent = "Micro : " + ev.error + ". Tapez la phrase, puis #.";
+                if (ev.error === "no-speech" || ev.error === "aborted") return;
+                bloque = ev.error in ERREURS_MICRO;
+                etatMicro((ERREURS_MICRO[ev.error] || "erreur « " + ev.error + " »") + " Vous pouvez taper la phrase, puis #.");
+                console.warn("Reconnaissance vocale :", ev.error, ev.message || "");
             };
             ecoute.onend = () => {
-                // Chrome coupe parfois après un long silence : on relance tant que # n'est pas appuyé.
-                if (ecoute && mode === "appel" && appelEtat.attente === "parole") {
+                // Chrome coupe parfois après un long silence : on relance tant que # n'est pas appuyé,
+                // sauf si l'erreur ne peut pas se régler toute seule (micro refusé, absent…).
+                if (ecoute && !bloque && mode === "appel" && appelEtat.attente === "parole") {
                     try {
                         ecoute.start();
                     } catch (e) {}
@@ -1063,16 +1083,20 @@
             $("phrase").value = "";
             finEcoute = setTimeout(terminerParole, DUREE_MAX_PAROLE);
             if (!Reconnaissance) {
-                $("etat-micro").textContent = "Micro indisponible dans ce navigateur (essayez Chrome) : tapez la phrase, puis #.";
+                etatMicro("ce navigateur n'a pas de reconnaissance vocale (Firefox, par exemple). Ouvrez la page dans Chrome ou Edge, ou tapez la phrase, puis #.");
                 $("phrase").focus();
+                return;
+            }
+            if (!window.isSecureContext) {
+                etatMicro("bloqué : le micro n'est permis que sur une adresse https:// ou http://localhost (pas http://192.168… ni http://127.0.0.1 sur certains navigateurs). Tapez la phrase, puis #.");
                 return;
             }
             try {
                 demarrerMicro();
-                $("etat-micro").textContent = "Micro : à l'écoute… parlez (en français), puis appuyez sur #.";
+                etatMicro("démarrage… (acceptez la demande d'accès au micro si elle apparaît)");
             } catch (e) {
                 ecoute = null;
-                $("etat-micro").textContent = "Micro : impossible de démarrer. Tapez la phrase, puis #.";
+                etatMicro("impossible de démarrer (" + e.message + "). Tapez la phrase, puis #.");
             }
         }
 
