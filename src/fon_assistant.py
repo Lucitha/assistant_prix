@@ -13,6 +13,8 @@ from __future__ import annotations
 import unicodedata
 from dataclasses import dataclass
 
+from src import comprehension
+
 # mot repéré -> code produit de data/produits.csv
 PRODUCT_ALIASES: dict[str, str] = {
     "mais": "mais",
@@ -78,8 +80,11 @@ def parse_farmer_request(
         return ParsedQuery(DTMF_MENU[dtmf_digit.strip()], "sac", localites[0], False)
 
     mots = normalize_text(raw_text).replace(",", " ").replace(".", " ").split()
-    produit = _premier_alias(mots, PRODUCT_ALIASES)
-    unite = _premier_alias(mots, UNIT_ALIASES) or "sac"
+    # Vocabulaire lu dans data/ (noms fr, fon, yo de tous les produits),
+    # complété par les alias ci-dessus.
+    comprise = comprehension.comprendre(raw_text)
+    produit = comprise.produit or _premier_alias(mots, PRODUCT_ALIASES)
+    unite = comprise.unite or _premier_alias(mots, UNIT_ALIASES) or "sac"
     localite = next(
         (loc for loc in localites if normalize_text(loc) in mots), localites[0]
     )

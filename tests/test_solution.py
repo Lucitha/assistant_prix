@@ -781,6 +781,8 @@ def test_ayoka_variantes_de_reponse(tmp_path, cle_ayoka, monkeypatch) -> None:  
 
     from src import ayoka
 
+    monkeypatch.setenv("AYOKA_DEBUG", "1")
+
     # Sans poll_url : suivi par job_id ; lien de téléchargement relatif ; autre voix
     monkeypatch.setenv("AYOKA_VOICE_YO", "autre_voix")
     client, appels = _faux_ayoka(
@@ -824,8 +826,16 @@ def test_ayoka_erreurs(tmp_path, cle_ayoka) -> None:  # type: ignore[no-untyped-
     with pytest.raises(ayoka.ErreurAyoka, match="sans lien audio"):
         ayoka.synthetiser(client, "x", "fon", tmp_path / "a.mp3", dormir=rien)
     temps = iter(range(0, 1000, 30))
-    client, _ = _faux_ayoka([{"status": "PROCESSING"}] * 20)
-    with pytest.raises(ayoka.ErreurAyoka, match="pas de résultat"):
+    retry = {
+        "status": "RETRY",
+        "attempts": 6,
+        "last_error": "The service is temporarily unavailable",
+    }
+    client, _ = _faux_ayoka([retry] * 20)
+    with pytest.raises(
+        ayoka.ErreurAyoka,
+        match="statut RETRY, 6 tentatives, erreur Ayoka : The service",
+    ):
         ayoka.synthetiser(
             client,
             "x",
@@ -984,3 +994,156 @@ def client_texte(message: str) -> str:
     from src.telegram_bot import texte_telegram
 
     return texte_telegram(message, JOUR)
+
+
+# ---------- Compréhension d'une demande libre (parcours vocal) ----------
+
+
+@pytest.mark.parametrize(
+    "phrase, attendu",
+    [
+        (
+            "Maïs, quinze mille le sac, je suis à Savalou",
+            ("mais", 15000, "sac", "Savalou", None),
+        ),
+        (
+            "je vends 2 sacs de gbàdé à 15 000 F, Savalou",
+            ("mais", 15000, "sac", "Savalou", 2.0),
+        ),
+        ("Àgbàdo àpò, Savalou, 15.000", ("mais", 15000, "sac", "Savalou", None)),
+        ("takin quatre-vingt-dix mille le bol", ("piment", 90000, "bol", None, None)),
+        ("Piment, mille cinq cents francs le kilo", ("piment", 1500, "kg", None, None)),
+        (
+            "deux cent cinquante mille pour une bassine",
+            (None, 250000, "bassine", None, 1.0),
+        ),
+        ("soixante et onze mille àpò", (None, 71000, "sac", None, None)),
+        ("Bonjour", (None, None, None, None, None)),
+    ],
+)
+def test_comprendre_une_demande(phrase, attendu) -> None:  # type: ignore[no-untyped-def]
+    from src import comprehension
+
+    d = comprehension.comprendre(phrase)
+    assert (d.produit, d.offre, d.unite, d.localite, d.quantite) == attendu
+
+
+def test_comprendre_elements_manquants_et_complement() -> None:
+    from src import comprehension
+
+    d = comprehension.comprendre("takin, Savalou")
+    assert d.elements_manquants() == ["offre", "unite"]
+    # La réponse suivante ne contient que ce qui manquait : on complète
+    d.completer(comprehension.comprendre("douze mille le sac"))
+    assert (d.produit, d.offre, d.unite, d.localite) == (
+        "piment",
+        12000,
+        "sac",
+        "Savalou",
+    )
+    assert d.elements_manquants() == []
+    assert d.texte == "takin, Savalou | douze mille le sac"
+    # « zéro » n'est pas une offre : on la redemandera
+    assert comprehension.comprendre("maïs zéro franc").offre is None
+
+
+def test_comprendre_lit_le_vocabulaire_dans_les_fichiers(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Un produit ajouté dans les CSV est reconnu sans toucher au code."""
+    from src import comprehension
+
+    for f in DONNEES_TEST.glob("*.csv"):
+        (tmp_path / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    with open(tmp_path / "produits.csv", "a", encoding="utf-8") as f:
+        f.write("ananas,Ananas\n")
+    with open(tmp_path / "textes_ussd.csv", "a", encoding="utf-8") as f:
+        f.write("produit_ananas,Ananas,Anana,,Ọ̀pẹ̀ òyìnbó,\n")
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    assert comprehension.lexique_produits()["ope oyinbo"] == "ananas"
+    d = comprehension.comprendre("Ọ̀pẹ̀ òyìnbó, 2500 F le kilo")
+    assert (d.produit, d.offre, d.unite) == ("ananas", 2500, "kg")
+    assert comprehension.comprendre("anana").produit == "ananas"  # fon
+    assert "ope oyinbo" in comprehension.comprendre("ope oyinbo").mots_reconnus
+    assert comprehension.normaliser("Porto-Novo, 15 000 F !") == "porto novo 15000 f"
+
+
+# ---------- Numéro vert : parcours « dites votre demande » ----------
+
+
+def test_appel_libre_parcours_complet() -> None:
+    from src import appel_libre
+
+    r = appel_libre.etape("fr")
+    assert r["attente"] == "parole" and "Après le bip" in _textes(r["parties"])
+
+    r = appel_libre.etape("fr", r["etat"], parole="takin, douze mille le sac")
+    assert r["attente"] == "parole"
+    assert r["etat"]["question"] == "localite"
+    assert "Savalou" in _textes(r["parties"])  # la liste des localités est dite
+
+    r = appel_libre.etape("fr", r["etat"], parole="Savalou", aujourd_hui=JOUR)
+    assert r["attente"] == "confirmation"
+    assert r["transcription"].startswith(
+        "Vous avez dit : Piment, 12 000F le sac, à Savalou."
+    )
+
+    fin = appel_libre.etape("fr", r["etat"], touche="1", aujourd_hui=JOUR)
+    from src import appel
+
+    clavier = appel.etape("1*2*1*1*12000", JOUR)  # même demande au clavier
+    assert fin["fin"] and fin["attente"] == "aucune"
+    assert fin["transcription"] == clavier["transcription"]
+
+
+def test_appel_libre_relances_confirmation_et_clavier() -> None:
+    from src import appel_libre
+
+    # Montant tapé au clavier en réponse à la question sur l'offre
+    r = appel_libre.etape("fr", {}, parole="maïs au sac à Savalou")
+    assert r["etat"]["question"] == "offre"
+    r = appel_libre.etape("fr", r["etat"], parole="15000")
+    assert r["attente"] == "confirmation" and r["etat"]["offre"] == 15000
+
+    # 2 = recommencer ; une autre touche fait répéter la confirmation
+    assert appel_libre.etape("fr", r["etat"], touche="2")["etat"] == {}
+    repete = appel_libre.etape("fr", r["etat"], touche="7")
+    assert repete["attente"] == "confirmation" and repete["etat"] == r["etat"]
+
+    # Rien compris trois fois de suite : bascule sur le menu clavier
+    etat: dict = {}  # type: ignore[type-arg]
+    attentes = []
+    for _ in range(3):
+        r = appel_libre.etape("fr", etat, parole="euh")
+        etat, attentes = r["etat"], attentes + [r["attente"]]
+    assert attentes == ["parole", "parole", "clavier"]
+    assert "Passons au menu du clavier" in _textes(r["parties"])
+    assert appel_libre.etape("xx")["langue"] == "fr"
+
+
+def test_appel_libre_yoruba_et_route(client: TestClient) -> None:
+    from src import appel_libre
+
+    r = appel_libre.etape("yo", {}, parole="Àgbàdo àpò 15000 Savalou")
+    assert r["attente"] == "confirmation"
+    assert r["transcription"].startswith(
+        "Ẹ sọ pé: Àgbàdo, 15 000F fún àpò kan, ní Savalou."
+    )
+
+    reponse = client.post(
+        "/appel/libre", json={"langue": "fr", "etat": {}, "parole": "piment"}
+    )
+    assert reponse.status_code == 200
+    assert reponse.json()["etat"]["question"] == "offre"
+    trop_long = client.post("/appel/libre", json={"parole": "x" * 600})
+    assert trop_long.status_code == 422
+
+
+def test_colonne_en_trop_ne_fait_pas_planter(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    for f in DONNEES_TEST.glob("*.csv"):
+        (tmp_path / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    with open(tmp_path / "textes_ussd.csv", "a", encoding="utf-8") as f:
+        f.write("retour,Retour,Lɛkɔ,,Padà,,colonne en trop\n")
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    assert ussd.repondre("1", JOUR).startswith("CON ")  # le service répond
+    assert any(
+        "textes_ussd.csv" in e and "colonnes" in e for e in verifier.verifier_textes()
+    )

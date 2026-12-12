@@ -21,7 +21,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
-from src import appel, prix, telegram_bot, ussd, whatsapp
+from src import appel, appel_libre, prix, telegram_bot, ussd, whatsapp
 from src.channels import handle_voice_call, handle_whatsapp_message
 
 app = FastAPI(title="Assistant Prix - Session 01 Agriculture", version="0.2.0")
@@ -218,6 +218,23 @@ def simulateur_ussd(text: str = Form("")) -> dict[str, str]:
 def appel_etape(text: str = Form("")) -> dict[str, Any]:
     """Numéro vert simulé : ce que le serveur vocal dit après les touches tapées."""
     return appel.etape(text)
+
+
+class EchangeLibre(BaseModel):
+    """Un échange du parcours « dites votre demande » (numéro vert)."""
+
+    langue: str = "fr"
+    etat: dict[str, Any] = Field(default_factory=dict)
+    parole: str | None = Field(None, max_length=500)
+    touche: str | None = Field(None, max_length=1)
+
+
+@app.post("/appel/libre")
+def appel_libre_etape(echange: EchangeLibre) -> dict[str, Any]:
+    """Numéro vert, parcours parlé : comprend la phrase, redemande ce qui manque."""
+    return appel_libre.etape(
+        echange.langue, echange.etat, echange.parole, echange.touche
+    )
 
 
 @app.get("/appel", response_class=HTMLResponse)
