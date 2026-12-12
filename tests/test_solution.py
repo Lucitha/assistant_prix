@@ -1147,3 +1147,50 @@ def test_colonne_en_trop_ne_fait_pas_planter(tmp_path, monkeypatch) -> None:  # 
     assert any(
         "textes_ussd.csv" in e and "colonnes" in e for e in verifier.verifier_textes()
     )
+
+
+def test_localites_avec_commune_entre_parentheses(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src import comprehension
+
+    for f in DONNEES_TEST.glob("*.csv"):
+        (tmp_path / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+    with open(tmp_path / "zones.csv", "a", encoding="utf-8") as f:
+        f.write("Kpedekpo (Zagnanado),Glazoue,95,13\n")
+    monkeypatch.setattr(prix, "DATA_DIR", tmp_path)
+    for phrase in ("je suis à Kpédékpo", "Zagnanado", "kpedekpo zagnanado"):
+        assert comprehension.comprendre(phrase).localite == "Kpedekpo (Zagnanado)"
+
+
+def test_conversion_releve_agroflux() -> None:
+    import importlib.util
+
+    chemin = Path(__file__).resolve().parent.parent / "outils" / "convertir_agroflux.py"
+    spec = importlib.util.spec_from_file_location("convertir_agroflux", chemin)
+    module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(module)  # type: ignore[union-attr]
+
+    def ligne(
+        variete: str, unite: str, prix_: str, type_prix: str = "gros"
+    ) -> dict[str, str]:
+        return {"produit": "mais", "variete": variete, "marche": "Glazoue", "unite": unite,
+                "prix_fcfa": prix_, "type_prix": type_prix, "date_releve": "2026-11-20"}  # fmt: skip
+
+    table = {
+        ("mais", "*", "togolo"): (0.75, True),
+        ("mais", "vieux", "togolo"): (0.75, False),
+    }
+    lignes, messages = module.convertir(
+        [
+            ligne("blanc", "bassine (40 togolo)", "6000", "demi-gros"),  # 200 F/kg
+            ligne("jaune", "bassine (40 togolo)", "7500"),  # 250 F/kg
+            ligne("rouge", "bassine (40 togolo)", "9000"),  # 300 F/kg
+            ligne("vieux", "bassine (40 togolo)", "1"),  # variété écartée
+            ligne("blanc", "bassine", "5000"),  # pas de quantité
+            ligne("blanc", "tas (3 boites)", "500"),  # mesure inconnue
+        ],
+        table,
+    )
+    assert lignes == [{"produit": "mais", "marche": "Glazoue", "unite": "kg", "prix_fcfa": "250",
+                       "type_prix": "gros", "date_releve": "2026-11-20",
+                       "source": "AgroFlux (blanc, jaune, rouge)"}]  # fmt: skip
+    assert len(messages) == 3
