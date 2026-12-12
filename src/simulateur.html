@@ -443,6 +443,36 @@
             overflow-wrap: anywhere;
         }
         
+        .parole {
+            display: grid;
+            gap: 8px;
+            padding: 12px;
+            border: 1px solid currentColor;
+            border-radius: 10px;
+        }
+
+        .parole[hidden] {
+            display: none;
+        }
+
+        .parole .ligne {
+            display: flex;
+            gap: 8px;
+        }
+
+        .parole input {
+            flex: 1;
+            min-width: 0;
+            padding: 8px;
+            font: inherit;
+        }
+
+        .parole button {
+            padding: 8px 12px;
+            font: inherit;
+            cursor: pointer;
+        }
+
         .aide {
             width: 100%;
             border-collapse: collapse;
@@ -555,13 +585,24 @@
             <h1>Simulateur téléphone</h1>
             <p><strong>USSD :</strong> composez <strong>*384*3328#</strong> puis la touche verte (ou directement la touche verte).</p>
             <p><strong>Numéro vert (simulation) :</strong> composez <strong>3328</strong> puis la touche verte. Le menu est lu à voix haute ; répondez au clavier, tapez le montant puis <kbd>#</kbd>. <kbd>*</kbd> réécoute, <kbd>0</kbd> revient en arrière.</p>
+            <p><strong>Mode parole :</strong> après le choix de la langue, dites (ou tapez) en une phrase le produit, le prix proposé et votre localité (« maïs, quinze mille le sac, Savalou »), puis appuyez sur <kbd>#</kbd>. Le serveur redemande ce qui manque puis fait confirmer au clavier.</p>
             <div class="options">
                 <label><input type="checkbox" id="lecture" checked> Lecture vocale</label>
                 <label><input type="checkbox" id="bips" checked> Son des touches</label>
+                <label><input type="checkbox" id="mode-parole" checked> Mode parole (numéro vert)</label>
             </div>
             <button class="reecouter" id="reecouter" type="button">Réécouter</button>
             <div class="info" id="info">Saisies envoyées : (aucune)</div>
             <div class="info" id="info-voix"></div>
+            <div class="parole" id="bloc-parole" hidden>
+                <strong>Ce que dit le producteur</strong>
+                <div class="info" id="etat-micro">Micro : en attente</div>
+                <div class="ligne">
+                    <input id="phrase" type="text" maxlength="300" placeholder="ex. maïs, quinze mille le sac, Savalou  puis #" aria-label="Phrase du producteur">
+                    <button id="envoyer-phrase" type="button"># Terminer</button>
+                    <button id="micro" type="button" aria-label="Parler au micro">🎤</button>
+                </div>
+            </div>
             <div class="bloc-journal" id="bloc-journal" hidden>
                 <h2>Transcription de l'appel</h2>
                 <p>Un producteur n'aurait que la voix. 🔊 = enregistrement fon ou yoruba, sinon voix française du navigateur.</p>
@@ -616,8 +657,12 @@
             parties: [],
             jeton: 0,
             debut: 0,
-            minuteur: null
+            minuteur: null,
+            libre: null // parcours parlé : { langue, etat }
         };
+        const LANGUES_APPEL = ["fr", "fon", "yo"];
+        const Reconnaissance = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let ecoute = null;
         const lecteurAudio = new Audio();
 
         const $ = id => document.getElementById(id);
@@ -874,7 +919,12 @@
             d.textContent = "Appel en cours " + dureeAppel();
             const a = document.createElement("div");
             a.className = "petit";
-            a.textContent = appelEtat.attente === "montant" ? "Tapez le montant puis #" : appelEtat.attente === "choix" ? "Choisissez une touche" : "";
+            a.textContent = {
+                montant: "Tapez le montant puis #",
+                choix: "Choisissez une touche",
+                parole: "Parlez, puis appuyez sur #",
+                confirmation: "1 = juste · 2 = recommencer"
+            }[appelEtat.attente] || "";
             ecran.append(t, n, d, a);
         }
 
@@ -958,6 +1008,148 @@
             }, 800);
         }
 
+        // ---------- Parcours parlé (« dites votre demande ») ----------
+        // Le producteur parle (ou tape), puis appuie sur # : c'est # qui envoie.
+        // Sécurité : au bout de 15 s, on envoie ce qui a été dit.
+        const DUREE_MAX_PAROLE = 15000;
+        let dicte = ""; // phrases déjà reconnues par le micro
+        let finEcoute = null;
+
+        function arreterEcoute() {
+            clearTimeout(finEcoute);
+            if (ecoute) {
+                ecoute.onend = ecoute.onresult = ecoute.onerror = null;
+                try {
+                    ecoute.abort();
+                } catch (e) {}
+                ecoute = null;
+            }
+            $("etat-micro").textContent = "Micro : en attente";
+        }
+
+        function demarrerMicro() {
+            ecoute = new Reconnaissance();
+            // Le navigateur ne reconnaît ni le fon ni le yoruba : français pour la démo.
+            ecoute.lang = "fr-FR";
+            ecoute.continuous = true; // on n'arrête pas au premier silence : on attend #
+            ecoute.interimResults = true;
+            ecoute.onresult = ev => {
+                let provisoire = "";
+                for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                    if (ev.results[i].isFinal) dicte += " " + ev.results[i][0].transcript;
+                    else provisoire += " " + ev.results[i][0].transcript;
+                }
+                // Ce qui est dit s'écrit dans la case : on peut le corriger avant #.
+                $("phrase").value = (dicte + provisoire).trim();
+            };
+            ecoute.onerror = ev => {
+                if (ev.error !== "no-speech") $("etat-micro").textContent = "Micro : " + ev.error + ". Tapez la phrase, puis #.";
+            };
+            ecoute.onend = () => {
+                // Chrome coupe parfois après un long silence : on relance tant que # n'est pas appuyé.
+                if (ecoute && mode === "appel" && appelEtat.attente === "parole") {
+                    try {
+                        ecoute.start();
+                    } catch (e) {}
+                }
+            };
+            ecoute.start();
+        }
+
+        function ecouter() {
+            if (mode !== "appel" || appelEtat.attente !== "parole") return;
+            arreterEcoute();
+            dicte = "";
+            $("phrase").value = "";
+            finEcoute = setTimeout(terminerParole, DUREE_MAX_PAROLE);
+            if (!Reconnaissance) {
+                $("etat-micro").textContent = "Micro indisponible dans ce navigateur (essayez Chrome) : tapez la phrase, puis #.";
+                $("phrase").focus();
+                return;
+            }
+            try {
+                demarrerMicro();
+                $("etat-micro").textContent = "Micro : à l'écoute… parlez (en français), puis appuyez sur #.";
+            } catch (e) {
+                ecoute = null;
+                $("etat-micro").textContent = "Micro : impossible de démarrer. Tapez la phrase, puis #.";
+            }
+        }
+
+        // # (clavier du téléphone, de l'ordinateur ou bouton Dire) : on envoie
+        // la phrase dite ou tapée, et le montant tapé au clavier s'il y en a un.
+        function terminerParole() {
+            if (mode !== "appel" || !appelEtat.libre || appelEtat.attente !== "parole") return;
+            const texte = [$("phrase").value, appelEtat.montant].join(" ").trim();
+            appelEtat.montant = "";
+            afficher();
+            if (!texte) {
+                arreterEcoute();
+                $("etat-micro").textContent = "Rien reçu : parlez ou tapez la phrase, puis #.";
+                return;
+            }
+            envoyerParole(texte);
+        }
+
+        function envoyerParole(texte) {
+            texte = (texte || "").trim();
+            if (!texte || mode !== "appel" || !appelEtat.libre || appelEtat.attente !== "parole") return;
+            interrompre();
+            arreterEcoute();
+            noter("Producteur : « " + texte + " » #", "client");
+            $("phrase").value = "";
+            dicte = "";
+            etapeLibre({
+                parole: texte
+            });
+        }
+
+        async function etapeLibre(extra) {
+            let r;
+            try {
+                const reponse = await fetch("/appel/libre", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify(Object.assign({
+                        langue: appelEtat.libre.langue,
+                        etat: appelEtat.libre.etat
+                    }, extra || {}))
+                });
+                r = await reponse.json();
+            } catch (e) {
+                return finAppel("Erreur de connexion");
+            }
+            if (mode !== "appel" || !appelEtat.libre) return;
+            appelEtat.libre.etat = r.etat || {};
+            appelEtat.attente = r.attente;
+            appelEtat.parties = r.parties;
+            appelEtat.montant = "";
+            $("bloc-parole").hidden = r.attente !== "parole";
+            const e = r.etat || {};
+            $("info").textContent = "Numéro vert · mode parole · langue : " + r.langue + " · compris : " +
+                ["produit", "offre", "unite", "localite"].map(k => k + "=" + (e[k] ?? "?")).join(", ");
+            ecranAppel();
+            afficher();
+            const fini = await jouer(r.parties);
+            if (!fini || mode !== "appel") return;
+            if (r.attente === "clavier") {
+                // Deux échecs : on bascule sur le menu au clavier, langue déjà choisie.
+                appelEtat.saisies = [String(LANGUES_APPEL.indexOf(appelEtat.libre.langue) + 1)];
+                appelEtat.libre = null;
+                $("bloc-parole").hidden = true;
+                etapeAppel();
+            } else if (r.attente === "parole") {
+                bip("1");
+                ecouter();
+            } else if (r.fin) {
+                setTimeout(() => {
+                    if (mode === "appel") finAppel("Appel terminé");
+                }, 800);
+            }
+        }
+
         function demarrerAppel() {
             mode = "appel";
             tampon = "";
@@ -966,8 +1158,10 @@
                 attente: "aucune",
                 montant: "",
                 parties: [],
-                debut: Date.now()
+                debut: Date.now(),
+                libre: null
             });
+            $("bloc-parole").hidden = true;
             $("journal").innerHTML = "";
             clearInterval(appelEtat.minuteur);
             appelEtat.minuteur = setInterval(() => {
@@ -982,6 +1176,9 @@
         function finAppel(message) {
             const duree = dureeAppel();
             interrompre();
+            arreterEcoute();
+            appelEtat.libre = null;
+            $("bloc-parole").hidden = true;
             clearInterval(appelEtat.minuteur);
             noter("— " + message + " (" + duree + ")", "client");
             ecranRepos(message + " · " + duree);
@@ -992,6 +1189,39 @@
                 interrompre();
                 noter("Touche * : réécouter", "client");
                 jouer(appelEtat.parties);
+                return;
+            }
+            if (appelEtat.libre && appelEtat.attente === "confirmation" && /\d/.test(t)) {
+                interrompre();
+                noter("Touche " + t, "client");
+                etapeLibre({
+                    touche: t
+                });
+                return;
+            }
+            if (appelEtat.libre && appelEtat.attente === "parole") {
+                // # termine la demande ; des chiffres tapés s'y ajoutent comme montant.
+                if (t === "#") {
+                    terminerParole();
+                    return;
+                }
+                if (/\d/.test(t) && appelEtat.montant.length < 10) {
+                    if (!appelEtat.montant) interrompre(); // on coupe la question
+                    appelEtat.montant += t;
+                }
+                afficher();
+                return;
+            }
+            if (appelEtat.attente === "choix" && /\d/.test(t) && !appelEtat.saisies.length &&
+                $("mode-parole").checked && ["1", "2", "3"].includes(t)) {
+                // Langue choisie : on passe au parcours parlé.
+                interrompre();
+                noter("Touche " + t, "client");
+                appelEtat.libre = {
+                    langue: LANGUES_APPEL[Number(t) - 1],
+                    etat: {}
+                };
+                etapeLibre();
                 return;
             }
             if (appelEtat.attente === "choix" && /\d/.test(t)) {
@@ -1041,7 +1271,8 @@
         function vert() {
             bip("vert");
             if (mode === "appel") {
-                if (appelEtat.montant) validerMontant();
+                if (appelEtat.libre && appelEtat.attente === "parole") terminerParole();
+                else if (appelEtat.montant) validerMontant();
                 return;
             }
             if (mode === "repos") {
@@ -1105,6 +1336,18 @@
                 interrompre();
                 jouer(appelEtat.parties);
             } else if (dernierTexte) lire(dernierTexte);
+        };
+        $("envoyer-phrase").onclick = terminerParole;
+        $("phrase").addEventListener("keydown", e => {
+            // Dans la case aussi, # (ou Entrée) termine la demande.
+            if (e.key === "#" || e.key === "Enter") {
+                e.preventDefault();
+                terminerParole();
+            }
+        });
+        $("micro").onclick = () => {
+            interrompre();
+            ecouter();
         };
         $("lecture").onchange = e => {
             if (!e.target.checked) taire();

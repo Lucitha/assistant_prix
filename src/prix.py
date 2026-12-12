@@ -27,22 +27,25 @@ MAX_AGE_JOURS = int(os.getenv("MAX_AGE_JOURS", "7"))
 UNITES = ["sac", "bassine", "bol", "kg"]
 
 
-def lire_csv(nom_fichier: str) -> list[dict[str, str]]:
-    """Lit un CSV de data/ (virgules ou points-virgules, avec ou sans BOM Excel).
+def date_du_jour() -> date:
+    """Date utilisée par défaut (remplaçable dans les tests)."""
+    return date.today()
 
-    Une ligne avec trop de colonnes (virgule en trop) ne fait pas planter le
-    serveur : les colonnes en surplus sont ignorées ; `python -m src.verifier`
-    les signale.
-    """
+
+def lire_csv(nom_fichier: str) -> list[dict[str, str]]:
+    """Lit un CSV de data/ (virgules ou points-virgules, avec ou sans BOM Excel)."""
     with open(DATA_DIR / nom_fichier, encoding="utf-8-sig", newline="") as f:
         entete = f.readline()
         f.seek(0)
         separateur = ";" if entete.count(";") > entete.count(",") else ","
+        # Une ligne avec des colonnes en trop (virgule oubliée dans un texte)
+        # ne fait pas planter le service : les valeurs en trop sont ignorées
+        # ici, et `python -m src.verifier` signale la ligne à corriger.
         return [
             {
-                (cle or "").strip(): (valeur or "").strip()
+                cle.strip(): (valeur or "").strip()
                 for cle, valeur in ligne.items()
-                if cle is not None  # colonnes en surplus : ignorées
+                if isinstance(cle, str) and not isinstance(valeur, list)
             }
             for ligne in csv.DictReader(f, delimiter=separateur)
         ]
@@ -150,7 +153,7 @@ def chercher_prix(
     Renvoie {"resultats": [PrixMarche, ...] du meilleur net au moins bon,
              "sans_prix_recent": [noms des marchés sans relevé récent]}.
     """
-    aujourd_hui = aujourd_hui or date.today()
+    aujourd_hui = aujourd_hui or date_du_jour()
     kg_cible = poids_kg(produit, unite)
     releves = [r for r in lire_csv("prix.csv") if r["produit"] == produit]
 

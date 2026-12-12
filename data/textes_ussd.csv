@@ -31,3 +31,12 @@ ivr_bienvenue;Bienvenue sur le numéro vert de SLAC. Cet appel est gratuit.;Mi k
 ivr_montant;Tapez le montant, puis la touche dièse.;Mi wlan akwɛ ɔ, bo zín dièse.;vérifié;Ẹ tẹ iye owó náà, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;vérifié
 ivr_repeter;Pour réécouter, tapez étoile.;Nú mi jló na lɛ́ sè, mi zín étoile.;vérifié;Láti tún gbọ́, ẹ tẹ ìràwọ̀.;vérifié
 ivr_au_revoir;Merci d'avoir appelé. Au revoir.;Mi kú dè wù ɖɔ mi ylɔ. Mi fɔ́n ganjí.;vérifié;Ẹ ṣé fún ìpè yín. Ó dàbọ̀.;vérifié
+ou;ou;alo;a_valider;tàbí;a_valider
+ivr_dites_demande;Après le bip, dites le produit à vendre, le prix proposé par l'acheteur et votre localité, puis appuyez sur dièse.;;;Lẹ́yìn ohùn bíìpù, ẹ sọ ohun tí ẹ fẹ́ tà, iye tí olùrà fi lọ̀ yín àti ìlú tí ẹ wà, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;a_valider
+ivr_manque_produit;Quel produit voulez-vous vendre ? Dites-le, puis appuyez sur dièse.;;;Kí ni ohun tí ẹ fẹ́ tà? Ẹ sọ ọ́, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;a_valider
+ivr_manque_offre;Quel prix l'acheteur vous propose-t-il ? Dites-le ou tapez-le, puis appuyez sur dièse.;;;Iye wo ni olùrà fi lọ̀ yín? Ẹ sọ ọ́ tàbí kí ẹ tẹ̀ ẹ́, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;a_valider
+ivr_manque_unite;Ce prix est pour quelle mesure : sac, bassine, bol ou kilo ? Dites-le, puis appuyez sur dièse.;;;Iye yìí wà fún òṣùwọ̀n wo: àpò, bàsíà, abọ́ tàbí kílò? Ẹ sọ ọ́, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;a_valider
+ivr_manque_localite;Dans quelle localité êtes-vous : {liste} ? Dites-le, puis appuyez sur dièse.;;;Ìlú wo ni ẹ wà: {liste}? Ẹ sọ ọ́, lẹ́yìn náà ẹ tẹ bọ́tìnì háàṣì.;a_valider
+ivr_confirmer;Vous avez dit : {produit}, {offre} le {unite}, à {localite}. Tapez 1 si c'est juste, 2 pour recommencer.;;;Ẹ sọ pé: {produit}, {offre} fún {unite} kan, ní {localite}. Ẹ tẹ ọ̀kan tí ó bá tọ́, méjì láti tún bẹ̀rẹ̀.;a_valider
+ivr_pas_compris;Je n'ai pas bien compris.;;;Mi ò gbọ́ ọ dáadáa.;a_valider
+ivr_vers_clavier;Passons au menu du clavier.;;;Ẹ jẹ́ ká lo àwọn bọ́tìnì fóònù.;a_valider

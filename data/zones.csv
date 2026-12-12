@@ -3,10 +3,16 @@ Savalou,Savalou,0,0
 Savalou,Bante,40,8
 Savalou,Dassa,45,8
 Savalou,Glazoue,70,10
+Savalou,Gbomina (Glazoue),75,11
 Savalou,Bohicon,107,14
+Savalou,Kpedekpo (Zagnanado),145,18
+Savalou,Allada,180,20
+Savalou,Dogbo,195,21
 Savalou,Cotonou,235,24
 Savalou,Dantokpa,235,24
 Savalou,Porto-Novo,265,26
+Savalou,Ikpinle (Pobe),285,28
+Savalou,Assena (Ketou),315,30
 Savalou,Djougou,229,24
 Savalou,Natitingou,308,30
 Parakou,Djougou,137,18
@@ -15,17 +21,92 @@ Parakou,Bante,185,22
 Parakou,Savalou,225,24
 Parakou,Dassa,270,28
 Parakou,Glazoue,295,30
+Parakou,Gbomina (Glazoue),300,30
 Parakou,Bohicon,332,32
+Parakou,Kpedekpo (Zagnanado),370,35
+Parakou,Allada,405,37
+Parakou,Dogbo,420,38
 Parakou,Cotonou,460,40
 Parakou,Dantokpa,460,40
 Parakou,Porto-Novo,490,42
+Parakou,Ikpinle (Pobe),510,43
+Parakou,Assena (Ketou),540,45
 Cotonou,Cotonou,0,0
 Cotonou,Dantokpa,5,3
 Cotonou,Porto-Novo,35,8
+Cotonou,Allada,55,10
+Cotonou,Ikpinle (Pobe),85,12
+Cotonou,Dogbo,115,15
 Cotonou,Bohicon,128,16
+Cotonou,Assena (Ketou),135,17
+Cotonou,Kpedekpo (Zagnanado),165,19
 Cotonou,Glazoue,195,22
+Cotonou,Gbomina (Glazoue),200,22
 Cotonou,Dassa,215,24
 Cotonou,Savalou,235,24
 Cotonou,Bante,275,28
 Cotonou,Djougou,464,40
 Cotonou,Natitingou,543,45
+Allada,Allada,0,0
+Allada,Cotonou,55,10
+Allada,Dantokpa,60,10
+Allada,Dogbo,65,11
+Allada,Bohicon,73,11
+Allada,Porto-Novo,90,13
+Allada,Kpedekpo (Zagnanado),110,14
+Allada,Ikpinle (Pobe),135,17
+Allada,Gbomina (Glazoue),145,18
+Allada,Savalou,180,20
+Allada,Assena (Ketou),185,21
+Dogbo,Dogbo,0,0
+Dogbo,Allada,65,11
+Dogbo,Bohicon,70,11
+Dogbo,Kpedekpo (Zagnanado),108,14
+Dogbo,Cotonou,115,15
+Dogbo,Dantokpa,120,15
+Dogbo,Porto-Novo,150,18
+Dogbo,Gbomina (Glazoue),160,19
+Dogbo,Savalou,195,21
+Dogbo,Ikpinle (Pobe),200,22
+Dogbo,Assena (Ketou),250,25
+Kpedekpo (Zagnanado),Kpedekpo (Zagnanado),0,0
+Kpedekpo (Zagnanado),Bohicon,38,8
+Kpedekpo (Zagnanado),Gbomina (Glazoue),95,13
+Kpedekpo (Zagnanado),Assena (Ketou),105,14
+Kpedekpo (Zagnanado),Dogbo,108,14
+Kpedekpo (Zagnanado),Allada,110,14
+Kpedekpo (Zagnanado),Ikpinle (Pobe),125,16
+Kpedekpo (Zagnanado),Savalou,145,18
+Kpedekpo (Zagnanado),Cotonou,165,19
+Kpedekpo (Zagnanado),Porto-Novo,155,18
+Assena (Ketou),Assena (Ketou),0,0
+Assena (Ketou),Ikpinle (Pobe),55,10
+Assena (Ketou),Porto-Novo,105,14
+Assena (Ketou),Kpedekpo (Zagnanado),105,14
+Assena (Ketou),Cotonou,135,17
+Assena (Ketou),Bohicon,143,17
+Assena (Ketou),Allada,185,21
+Assena (Ketou),Gbomina (Glazoue),230,24
+Assena (Ketou),Dogbo,250,25
+Assena (Ketou),Savalou,315,30
+Ikpinle (Pobe),Ikpinle (Pobe),0,0
+Ikpinle (Pobe),Porto-Novo,50,9
+Ikpinle (Pobe),Assena (Ketou),55,10
+Ikpinle (Pobe),Cotonou,85,12
+Ikpinle (Pobe),Kpedekpo (Zagnanado),125,16
+Ikpinle (Pobe),Allada,135,17
+Ikpinle (Pobe),Bohicon,163,19
+Ikpinle (Pobe),Dogbo,200,22
+Ikpinle (Pobe),Gbomina (Glazoue),250,25
+Ikpinle (Pobe),Savalou,285,28
+Gbomina (Glazoue),Gbomina (Glazoue),0,0
+Gbomina (Glazoue),Glazoue,5,3
+Gbomina (Glazoue),Dassa,30,7
+Gbomina (Glazoue),Savalou,75,11
+Gbomina (Glazoue),Bohicon,92,13
+Gbomina (Glazoue),Kpedekpo (Zagnanado),95,13
+Gbomina (Glazoue),Allada,145,18
+Gbomina (Glazoue),Dogbo,160,19
+Gbomina (Glazoue),Cotonou,200,22
+Gbomina (Glazoue),Assena (Ketou),230,24
+Gbomina (Glazoue),Ikpinle (Pobe),250,25

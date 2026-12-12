@@ -13,7 +13,8 @@ Réglages, jamais dans le code : variables d'environnement
 - AYOKA_API_URL : URL de base de l'espace (sans /v1), comme dans la documentation ;
 - AYOKA_VOICE_FON / AYOKA_VOICE_YO : facultatif, autre voix
   (par défaut : aida_fon pour le fon, eniola_v1 pour le yoruba) ;
-- AYOKA_KEY_HEADER : facultatif, « X-API-KEY » pour l'ancienne API publique.
+- AYOKA_KEY_HEADER : facultatif, « X-API-KEY » pour l'ancienne API publique ;
+- AYOKA_DEBUG=1 : affiche les réponses d'Ayoka (diagnostic).
 
 Particularité du fon : pas de chiffres ni de symboles, les nombres s'écrivent
 en toutes lettres (sinon erreur 422).
@@ -99,7 +100,13 @@ def verifier_texte(texte: str, langue: str) -> None:
 
 
 def _verifier(reponse: httpx.Response) -> dict[str, Any]:
-    """Renvoie le JSON, ou lève ErreurAyoka avec un message clair."""
+    """Renvoie le JSON, ou lève ErreurAyoka avec un message clair.
+
+    Avec AYOKA_DEBUG=1, affiche chaque réponse (jamais la clé) pour le diagnostic.
+    """
+    if os.getenv("AYOKA_DEBUG"):
+        print(f"  [debug] {reponse.request.method} {reponse.request.url}")
+        print(f"  [debug] {reponse.status_code} {reponse.text[:600]}")
     if reponse.status_code >= 400:
         raison = MESSAGES_ERREUR.get(reponse.status_code, "erreur inattendue")
         raise ErreurAyoka(f"{reponse.status_code} {raison} : {reponse.text[:300]}")
@@ -166,6 +173,7 @@ def attendre_resultat(
 ) -> str:
     """Suit le job (URL de suivi) jusqu'à la fin ; renvoie le lien de l'audio."""
     debut = horloge()
+    dernier: dict[str, Any] = {}
     while horloge() - debut <= delai_max:
         donnees = _verifier(
             client.get(
@@ -175,11 +183,18 @@ def attendre_resultat(
                 timeout=ATTENTE_SERVEUR + 15,
             )
         )
+        dernier = donnees
         lien = _lien_si_termine(donnees)
         if lien:
             return lien
         dormir(pause)
-    raise ErreurAyoka(f"pas de résultat après {delai_max:.0f} s")
+    statut = _chercher(dernier, "status") or "inconnu"
+    tentatives = _chercher(dernier, "attempts")
+    erreur = _chercher(dernier, "last_error")
+    detail = f" (statut {statut}"
+    detail += f", {tentatives} tentatives" if tentatives else ""
+    detail += f", erreur Ayoka : {erreur})" if erreur else ")"
+    raise ErreurAyoka(f"pas de résultat après {delai_max:.0f} s{detail}")
 
 
 def synthetiser(
